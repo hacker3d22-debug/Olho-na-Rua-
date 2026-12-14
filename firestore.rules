@@ -1,0 +1,2989 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isSignedIn() && (request.auth.token.email == 'hacker3d22@gmail.com' || request.auth.uid == 'yL3vpoEcs0dRcftl4jON2zFWl5a2');
+    }
+
+    function isProtectedBootstrapDoc(uid, data) {
+      return uid == 'yL3vpoEcs0dRcftl4jON2zFWl5a2'
+        || (('email' in data) && data.email == 'hacker3d22@gmail.com');
+    }
+
+    function hasOperatorDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function operatorData() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapSuperAdmin() || (hasOperatorDoc() && operatorData().role == 'super_admin');
+    }
+
+    function stateUfFromCitySlug(cityId) {
+      return cityId is string && cityId.matches('.*-[a-z]{2}$')
+        ? cityId.split('-')[cityId.split('-').size() - 1].upper()
+        : 'GLOBAL';
+    }
+
+    function isStateAdmin() {
+      return hasOperatorDoc()
+        && operatorData().role == 'state_admin'
+        && ('stateUFs' in operatorData())
+        && operatorData().stateUFs is list
+        && operatorData().stateUFs.size() >= 1;
+    }
+
+    function isStateAdminWithFreeTeamMode() {
+      return isStateAdmin()
+        && ('teamManagementMode' in operatorData())
+        && operatorData().teamManagementMode == 'free';
+    }
+
+    function isStateAdminForCity(cityId) {
+      return isStateAdmin() && stateUfFromCitySlug(cityId) in operatorData().stateUFs;
+    }
+
+    function isRegionalModeratorForCity(cityId) {
+      return hasOperatorDoc()
+        && operatorData().role == 'regional_moderator'
+        && cityId in operatorData().cityIds;
+    }
+
+    function isSuperAdminData(opData) {
+      return ('role' in opData) && opData.role == 'super_admin';
+    }
+
+    function isStateAdminData(opData) {
+      return ('role' in opData)
+        && opData.role == 'state_admin'
+        && ('stateUFs' in opData)
+        && opData.stateUFs is list
+        && opData.stateUFs.size() >= 1;
+    }
+
+    function isAnyOperatorData(opData) {
+      return isSuperAdminData(opData)
+        || isStateAdminData(opData)
+        || (('role' in opData) && opData.role == 'regional_moderator');
+    }
+
+    function isCityAdminData(opData, cityId) {
+      return isSuperAdminData(opData)
+        || (isStateAdminData(opData) && stateUfFromCitySlug(cityId) in opData.stateUFs)
+        || (
+          ('role' in opData)
+          && opData.role == 'regional_moderator'
+          && ('cityIds' in opData)
+          && opData.cityIds is list
+          && cityId in opData.cityIds
+        );
+    }
+
+    function isAnyOperator() {
+      return isBootstrapSuperAdmin()
+        || (hasOperatorDoc() && isAnyOperatorData(operatorData()));
+    }
+
+    function isCityAdmin(cityId) {
+      return isBootstrapSuperAdmin()
+        || (hasOperatorDoc() && isCityAdminData(operatorData(), cityId));
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCitySlug(slug) {
+      return slug is string && slug.size() >= 2 && slug.size() <= 100 && slug.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'Buraco no Asfalto',
+        'Sem Energia',
+        'Sem Água',
+        'Árvore Caída',
+        'Iluminação Pública',
+        'Lixo/Entulho',
+        'Alagamento',
+        'Alerta de Segurança'
+      ];
+    }
+
+    function isValidUrgency(u) {
+      return u in ['Baixa', 'Média', 'Alta/Risco'];
+    }
+
+    function isValidStatus(s) {
+      return s in ['Em aberto', 'Aguardando confirmação', 'Resolvido'];
+    }
+
+    function isValidOutageCoverage(scope) {
+      return scope in ['full_street', 'partial_street', 'few_houses'];
+    }
+
+    function outageCoverageRank(scope) {
+      return scope == 'full_street' ? 3 : (scope == 'partial_street' ? 2 : 1);
+    }
+
+    function isValidGeohash(hash) {
+      return hash is string && hash.size() >= 4 && hash.size() <= 12 && hash.matches('^[0-9b-hjkmnp-z]+$');
+    }
+
+    function isValidCitizenBadge(badge) {
+      return badge is map
+        && badge.keys().hasAll(['tier', 'label', 'validPostsCount', 'resolvedCount', 'supportsGivenCount', 'impactScore', 'updatedAt'])
+        && badge.keys().hasOnly(['tier', 'label', 'validPostsCount', 'resolvedCount', 'supportsGivenCount', 'impactScore', 'updatedAt'])
+        && badge.tier is int && badge.tier >= 0 && badge.tier <= 5
+        && badge.label is string && badge.label.size() >= 1 && badge.label.size() <= 60
+        && badge.validPostsCount is int && badge.validPostsCount >= 0
+        && badge.resolvedCount is int && badge.resolvedCount >= 0
+        && badge.supportsGivenCount is int && badge.supportsGivenCount >= 0
+        && badge.impactScore is int && badge.impactScore >= 0
+        && badge.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PublicUserProfile
+    function isValidPublicUser(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'neighborhood', 'homeCityId', 'homeState', 'citizenBadge', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 45000))
+        && (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 80))
+        && (!('homeCityId' in data) || isValidCitySlug(data.homeCityId))
+        && (!('homeState' in data) || (data.homeState is string && data.homeState.size() == 2 && data.homeState.matches('^[A-Z]{2}$')))
+        && (!('citizenBadge' in data) || isValidCitizenBadge(data.citizenBadge))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNeighborhoodKey(key) {
+      return key is string && key.size() >= 1 && key.size() <= 80 && key.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidNotificationPrefs(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll([
+          'enabled', 'pushEnabled', 'reportActivity', 'neighborhoodAlerts',
+          'resolutionUpdates', 'feedbackUpdates',
+          'adminModerationAlerts', 'adminFeedbackAlerts', 'adminUrgentReportAlerts', 'adminSoundEnabled'
+        ])
+        && prefs.keys().hasOnly([
+          'enabled', 'pushEnabled', 'reportActivity', 'neighborhoodAlerts',
+          'resolutionUpdates', 'feedbackUpdates',
+          'adminModerationAlerts', 'adminFeedbackAlerts', 'adminUrgentReportAlerts', 'adminSoundEnabled'
+        ])
+        && prefs.enabled is bool
+        && prefs.pushEnabled is bool
+        && prefs.reportActivity is bool
+        && prefs.neighborhoodAlerts in ['off', 'urgent_only', 'all']
+        && prefs.resolutionUpdates is bool
+        && prefs.feedbackUpdates is bool
+        && prefs.adminModerationAlerts is bool
+        && prefs.adminFeedbackAlerts is bool
+        && prefs.adminUrgentReportAlerts is bool
+        && prefs.adminSoundEnabled is bool;
+    }
+
+    // Validation Blueprint: PrivateUserInfo
+    function isValidPrivateUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'homeCityId', 'neighborhood', 'neighborhoodKey',
+          'notificationPrefs', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('homeCityId' in data) || isValidCitySlug(data.homeCityId))
+        && (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 80))
+        && (!('neighborhoodKey' in data) || isValidNeighborhoodKey(data.neighborhoodKey))
+        && (!('notificationPrefs' in data) || isValidNotificationPrefs(data.notificationPrefs))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: FcmTokenEntry
+    function isValidFcmTokenDoc(data, userId) {
+      return data.keys().hasAll(['uid', 'token', 'platform', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'token', 'platform', 'userAgent', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.token is string && data.token.size() >= 10 && data.token.size() <= 512
+        && data.platform in ['android', 'ios', 'desktop', 'web']
+        && (!('userAgent' in data) || (data.userAgent is string && data.userAgent.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AppNotification
+    function isValidAppNotification(data, userId) {
+      return data.keys().hasAll(['uid', 'type', 'title', 'body', 'isRead', 'createdAt'])
+        && data.keys().hasOnly([
+          'uid', 'type', 'title', 'body', 'cityId', 'reportId', 'petPostId', 'feedbackId',
+          'targetArea', 'isRead', 'isAdminAlert', 'createdAt'
+        ])
+        && data.uid == userId
+        && data.type in [
+          'report_support', 'report_comment', 'outage_joined',
+          'neighborhood_report', 'report_resolution', 'feedback_status',
+          'admin_moderation', 'admin_feedback', 'admin_urgent_report',
+          'admin_team_request', 'admin_team_request_result',
+          'pet_interest_received', 'pet_interest_decision'
+        ]
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 320
+        && (!('cityId' in data) || isValidCitySlug(data.cityId))
+        && (!('reportId' in data) || isValidId(data.reportId))
+        && (!('petPostId' in data) || isValidId(data.petPostId))
+        && (!('feedbackId' in data) || isValidId(data.feedbackId))
+        && (!('targetArea' in data) || data.targetArea in ['report', 'pet_post', 'feedback', 'admin_moderation', 'admin_feedback', 'admin_team'])
+        && data.isRead is bool
+        && (!('isAdminAlert' in data) || data.isAdminAlert is bool)
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: CivicReport
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'cityId', 'cityName', 'cityState', 'title', 'description',
+          'category', 'urgency', 'status', 'address', 'neighborhood',
+          'lat', 'lng', 'authorId', 'authorName', 'confirmations',
+          'commentsCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'cityId', 'cityName', 'cityState', 'title', 'description',
+          'category', 'urgency', 'urgencyReason', 'status', 'address', 'neighborhood',
+          'lat', 'lng', 'geohash', 'photoUrl', 'authorId', 'authorName', 'authorPhotoUrl',
+          'confirmations', 'commentsCount', 'createdAt', 'updatedAt',
+          'resolutionNote', 'resolutionPhotoUrl', 'resolutionSubmittedAt',
+          'resolutionSubmittedBy', 'resolutionSubmittedById',
+          'resolutionConfirmationsCount', 'resolvedAt',
+          'outageCoverage', 'affectedStreets', 'affectedCoords', 'affectedStreetsCount', 'lastStreetId', 'lastCommentId',
+          'mediaArchivedAt', 'retentionArchived',
+          'authorIsOfficial', 'authorOfficialRole', 'authorBadgeType', 'authorTier',
+          'editedAt'
+        ])
+        && isValidCitySlug(data.cityId)
+        && data.cityName is string && data.cityName.size() >= 2 && data.cityName.size() <= 80
+        && data.cityState is string && data.cityState.size() >= 2 && data.cityState.size() <= 4
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1000
+        && isValidCategory(data.category)
+        && isValidUrgency(data.urgency)
+        && (!('urgencyReason' in data) || (data.urgencyReason is string && data.urgencyReason.size() >= 1 && data.urgencyReason.size() <= 160))
+        && isValidStatus(data.status)
+        && data.address is string && data.address.size() >= 2 && data.address.size() <= 160
+        && data.neighborhood is string && data.neighborhood.size() >= 1 && data.neighborhood.size() <= 80
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && (!('geohash' in data) || isValidGeohash(data.geohash))
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 320000))
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 45000))
+        && (!('authorIsOfficial' in data) || data.authorIsOfficial is bool)
+        && (!('authorOfficialRole' in data) || (data.authorOfficialRole is string && data.authorOfficialRole.size() <= 80))
+        && (!('authorBadgeType' in data) || data.authorBadgeType in ['municipal', 'ngo', 'expert', 'mandate'])
+        && (!('authorTier' in data) || (data.authorTier is int && data.authorTier >= 1 && data.authorTier <= 5))
+        && data.confirmations is int && data.confirmations >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 600))
+        && (!('resolutionPhotoUrl' in data) || (data.resolutionPhotoUrl is string && data.resolutionPhotoUrl.size() <= 320000))
+        && (!('resolutionSubmittedAt' in data) || data.resolutionSubmittedAt is timestamp)
+        && (!('resolutionSubmittedBy' in data) || (data.resolutionSubmittedBy is string && data.resolutionSubmittedBy.size() <= 80))
+        && (!('resolutionSubmittedById' in data) || isValidId(data.resolutionSubmittedById))
+        && (!('resolutionConfirmationsCount' in data) || (data.resolutionConfirmationsCount is int && data.resolutionConfirmationsCount >= 0))
+        && (!('resolvedAt' in data) || data.resolvedAt is timestamp)
+        && (!('outageCoverage' in data) || isValidOutageCoverage(data.outageCoverage))
+        && (!('affectedStreets' in data) || (
+          data.affectedStreets is list
+          && data.affectedStreets.size() <= 40
+          && (data.affectedStreets.size() == 0 || (data.affectedStreets[0] is string && data.affectedStreets[0].size() <= 160))
+        ))
+        && (!('affectedCoords' in data) || (
+          data.affectedCoords is list
+          && data.affectedCoords.size() <= 40
+          && (data.affectedCoords.size() == 0 || (data.affectedCoords[0] is string && data.affectedCoords[0].size() <= 64))
+        ))
+        && (!('affectedStreetsCount' in data) || (data.affectedStreetsCount is int && data.affectedStreetsCount >= 1))
+        && (!('lastStreetId' in data) || isValidId(data.lastStreetId))
+        && (!('lastCommentId' in data) || isValidId(data.lastCommentId))
+        && (!('mediaArchivedAt' in data) || data.mediaArchivedAt is timestamp)
+        && (!('retentionArchived' in data) || data.retentionArchived is bool)
+        && (!('editedAt' in data) || data.editedAt is timestamp);
+    }
+
+    function isValidReportAuthorIdentitySync(data, prev) {
+      return isSignedIn()
+        && prev.authorId == request.auth.uid
+        && data.authorId == prev.authorId
+        && data.createdAt == prev.createdAt
+        && data.updatedAt == request.time
+        && data.diff(prev).affectedKeys().hasOnly(['authorName', 'authorPhotoUrl', 'updatedAt'])
+        && 'authorName' in data
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 80
+        && (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 45000));
+    }
+
+    function currentAffectedCount(data) {
+      return ('affectedStreetsCount' in data && data.affectedStreetsCount is int)
+        ? data.affectedStreetsCount
+        : (('affectedStreets' in data && data.affectedStreets is list && data.affectedStreets.size() > 0)
+            ? data.affectedStreets.size()
+            : 1);
+    }
+
+    function isValidGeometrySegment(seg) {
+      return seg is map
+        && seg.keys().hasOnly(['points'])
+        && 'points' in seg
+        && seg.points is list
+        && seg.points.size() >= 2
+        && seg.points.size() <= 30
+        && seg.points[0] is string
+        && seg.points[0].size() >= 3
+        && seg.points[0].size() <= 40;
+    }
+
+    function isValidAffectedStreet(data, reportId, streetId) {
+      return data.keys().hasAll(['reportId', 'address', 'streetKey', 'authorId', 'createdAt'])
+        && data.keys().hasOnly([
+          'reportId', 'address', 'streetKey', 'neighborhoodKey', 'coverageScope', 'reportsCount',
+          'lat', 'lng', 'points', 'osmWayIds', 'osmResolvedAt', 'geometrySegments',
+          'authorId', 'createdAt', 'updatedAt'
+        ])
+        && data.reportId == reportId
+        && data.streetKey == streetId
+        && data.streetKey is string && data.streetKey.size() >= 2 && data.streetKey.size() <= 120
+        && data.streetKey.matches('^[a-z0-9_\\-]+$')
+        && (!('neighborhoodKey' in data) || (
+          data.neighborhoodKey is string
+          && data.neighborhoodKey.size() >= 2
+          && data.neighborhoodKey.size() <= 64
+          && data.neighborhoodKey.matches('^[a-z0-9_\\-]+$')
+        ))
+        && data.address is string && data.address.size() >= 2 && data.address.size() <= 160
+        && (!('coverageScope' in data) || isValidOutageCoverage(data.coverageScope))
+        && (!('reportsCount' in data) || (data.reportsCount is int && data.reportsCount >= 1 && data.reportsCount <= 10000))
+        && (!('lat' in data) || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+        && (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180))
+        && (!('points' in data) || (
+          data.points is list
+          && data.points.size() <= 12
+          && (
+            data.points.size() == 0
+            || (data.points[0] is string && data.points[0].size() >= 3 && data.points[0].size() <= 40)
+          )
+        ))
+        && (!('osmWayIds' in data) || (
+          data.osmWayIds is list
+          && data.osmWayIds.size() <= 40
+          && (data.osmWayIds.size() == 0 || data.osmWayIds[0] is int)
+        ))
+        && (!('osmResolvedAt' in data) || (
+          data.osmResolvedAt is string
+          && data.osmResolvedAt.size() >= 10
+          && data.osmResolvedAt.size() <= 40
+        ))
+        && (!('geometrySegments' in data) || (
+          data.geometrySegments is list
+          && data.geometrySegments.size() <= 20
+          && (data.geometrySegments.size() == 0 || isValidGeometrySegment(data.geometrySegments[0]))
+        ))
+        && isValidId(data.authorId)
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidStreetParticipant(data, reportId, participantId) {
+      return data.keys().hasAll(['reportId', 'streetKey', 'uid', 'coverageScope', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reportId', 'streetKey', 'uid', 'coverageScope', 'createdAt', 'updatedAt'])
+        && data.reportId == reportId
+        && data.streetKey is string
+        && data.streetKey.size() >= 2
+        && data.streetKey.size() <= 100
+        && data.streetKey.matches('^[a-z0-9_\\-]+$')
+        && isValidId(data.uid)
+        && participantId == (data.streetKey + '__' + data.uid)
+        && isValidOutageCoverage(data.coverageScope)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isStreetParticipantOwnerId(participantId) {
+      return isSignedIn()
+        && participantId.size() >= request.auth.uid.size() + 4
+        && participantId[participantId.size() - request.auth.uid.size() - 2 : participantId.size()] == ('__' + request.auth.uid);
+    }
+
+    function isValidOutageParentReport(reportData) {
+      return reportData.category in ['Sem Energia', 'Sem Água', 'Alagamento']
+        && reportData.status != 'Resolvido';
+    }
+
+    function isValidOutageAfterCreate(afterData, streetId, expectedCount) {
+      return afterData.category in ['Sem Energia', 'Sem Água', 'Alagamento']
+        && afterData.lastStreetId == streetId
+        && (expectedCount == 1 ? afterData.affectedStreetsCount == 1 : afterData.affectedStreetsCount >= 2);
+    }
+
+    function isValidComment(data, reportId) {
+      return data.keys().hasAll(['reportId', 'authorId', 'authorName', 'text', 'createdAt'])
+        && data.keys().hasOnly([
+          'reportId', 'authorId', 'authorName', 'authorPhotoUrl', 'text',
+          'isOfficial', 'officialRole', 'badgeType', 'authorTier',
+          'parentCommentId', 'replyToAuthorId', 'replyToAuthorName',
+          'createdAt'
+        ])
+        && data.reportId == reportId
+        && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 45000))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && (!('isOfficial' in data) || data.isOfficial is bool)
+        && (!('officialRole' in data) || (data.officialRole is string && data.officialRole.size() <= 80))
+        && (!('badgeType' in data) || data.badgeType in ['municipal', 'ngo', 'expert', 'mandate'])
+        && (!('authorTier' in data) || (data.authorTier is int && data.authorTier >= 1 && data.authorTier <= 5))
+        && (!('parentCommentId' in data) || isValidId(data.parentCommentId))
+        && (!('replyToAuthorId' in data) || ('parentCommentId' in data && isValidId(data.replyToAuthorId)))
+        && (!('replyToAuthorName' in data) || ('parentCommentId' in data && data.replyToAuthorName is string && data.replyToAuthorName.size() >= 1 && data.replyToAuthorName.size() <= 80))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidConfirmationDoc(data, reportId, userId) {
+      return data.keys().hasAll(['uid', 'reportId', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'reportId', 'createdAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.reportId == reportId
+        && data.createdAt == request.time;
+    }
+
+    function isValidSponsorScope(scope) {
+      return scope in ['neighborhood', 'city', 'state', 'national'];
+    }
+
+    function isValidSponsorBoostTier(tier) {
+      return tier in ['local_standard', 'city_boost', 'state_boost', 'national_boost'];
+    }
+
+    function isValidSponsorStatus(status) {
+      return status in ['active', 'paused', 'scheduled', 'expired'];
+    }
+
+    function isLocalSponsorPayload(data) {
+      return (!('scopeType' in data) || data.scopeType in ['neighborhood', 'city'])
+        && (!('boostTier' in data) || data.boostTier in ['local_standard', 'city_boost'])
+        && (!('cityId' in data) || data.cityId != 'global');
+    }
+
+    function isStateSponsorPayload(data) {
+      return ('scopeType' in data)
+        && data.scopeType == 'state'
+        && (!('boostTier' in data) || data.boostTier in ['local_standard', 'city_boost', 'state_boost'])
+        && ('targetStateUFs' in data)
+        && data.targetStateUFs is list
+        && data.targetStateUFs.size() >= 1
+        && operatorData().stateUFs.hasAll(data.targetStateUFs);
+    }
+
+    function canStateAdminManageSponsorCreate(data) {
+      return isStateAdmin() && (
+        (isLocalSponsorPayload(data) && isStateAdminForCity(data.cityId))
+        || isStateSponsorPayload(data)
+      );
+    }
+
+    function canManageSponsorCreate(data) {
+      return isSuperAdmin()
+        || canStateAdminManageSponsorCreate(data)
+        || (isRegionalModeratorForCity(data.cityId) && isLocalSponsorPayload(data));
+    }
+
+    function canManageSponsorUpdate(existing, incoming) {
+      return isSuperAdmin()
+        || (
+          isStateAdmin()
+          && (
+            (isLocalSponsorPayload(existing) && isStateAdminForCity(existing.cityId))
+            || isStateSponsorPayload(existing)
+          )
+          && (!('scopeType' in incoming) || incoming.scopeType in ['neighborhood', 'city', 'state'])
+          && (!('boostTier' in incoming) || incoming.boostTier in ['local_standard', 'city_boost', 'state_boost'])
+          && (!('cityId' in incoming) || incoming.cityId == 'global' || isStateAdminForCity(incoming.cityId))
+          && (!('targetStateUFs' in incoming) || (incoming.targetStateUFs is list && operatorData().stateUFs.hasAll(incoming.targetStateUFs)))
+        )
+        || (
+          isRegionalModeratorForCity(existing.cityId)
+          && isLocalSponsorPayload(existing)
+          && (!('cityId' in incoming) || isRegionalModeratorForCity(incoming.cityId))
+          && (!('scopeType' in incoming) || incoming.scopeType in ['neighborhood', 'city'])
+          && (!('boostTier' in incoming) || incoming.boostTier in ['local_standard', 'city_boost'])
+        );
+    }
+
+    function isValidSponsorCommon(data) {
+      return (!('cityId' in data) || isValidCitySlug(data.cityId) || data.cityId == 'global')
+        && (!('cityState' in data) || (data.cityState is string && data.cityState.matches('^[A-Z]{2}$')))
+        && (!('scopeType' in data) || isValidSponsorScope(data.scopeType))
+        && (!('targetNeighborhoods' in data) || (
+          data.targetNeighborhoods is list
+          && data.targetNeighborhoods.size() <= 30
+          && (
+            data.targetNeighborhoods.size() == 0
+            || (data.targetNeighborhoods[0] is string && data.targetNeighborhoods[0].size() >= 1 && data.targetNeighborhoods[0].size() <= 80)
+          )
+        ))
+        && (!('neighborhoodKeys' in data) || (
+          data.neighborhoodKeys is list
+          && data.neighborhoodKeys.size() <= 30
+          && (
+            data.neighborhoodKeys.size() == 0
+            || (data.neighborhoodKeys[0] is string && data.neighborhoodKeys[0].size() >= 1 && data.neighborhoodKeys[0].size() <= 80)
+          )
+        ))
+        && (!('targetStateUFs' in data) || (
+          data.targetStateUFs is list
+          && data.targetStateUFs.size() <= 27
+          && (
+            data.targetStateUFs.size() == 0
+            || (data.targetStateUFs[0] is string && data.targetStateUFs[0].matches('^[A-Z]{2}$'))
+          )
+        ))
+        && (!('targetCategories' in data) || (
+          data.targetCategories is list
+          && data.targetCategories.size() <= 8
+          && data.targetCategories.hasOnly([
+            'Buraco no Asfalto',
+            'Sem Energia',
+            'Sem Água',
+            'Árvore Caída',
+            'Iluminação Pública',
+            'Lixo/Entulho',
+            'Alagamento',
+            'Alerta de Segurança'
+          ])
+        ))
+        && (!('boostTier' in data) || isValidSponsorBoostTier(data.boostTier))
+        && (!('priorityWeight' in data) || (data.priorityWeight is int && data.priorityWeight >= 0 && data.priorityWeight <= 100))
+        && (!('status' in data) || isValidSponsorStatus(data.status))
+        && (!('startsAt' in data) || (data.startsAt is string && data.startsAt.size() >= 10 && data.startsAt.size() <= 40))
+        && (!('endsAt' in data) || (data.endsAt is string && data.endsAt.size() >= 10 && data.endsAt.size() <= 40))
+        && (!('showCountdown' in data) || data.showCountdown is bool)
+        && (!('isOfficialSponsor' in data) || data.isOfficialSponsor is bool)
+        && (!('businessName' in data) || (data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 80))
+        && (!('segment' in data) || (data.segment is string && data.segment.size() >= 1 && data.segment.size() <= 60))
+        && (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() >= 1 && data.neighborhood.size() <= 80))
+        && (!('message' in data) || (data.message is string && data.message.size() >= 1 && data.message.size() <= 300))
+        && (!('offerText' in data) || (data.offerText is string && data.offerText.size() >= 1 && data.offerText.size() <= 200))
+        && (!('contactLabel' in data) || (data.contactLabel is string && data.contactLabel.size() >= 1 && data.contactLabel.size() <= 120))
+        && (!('mediaType' in data) || data.mediaType in ['image', 'video'])
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 320000))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 320000))
+        && (!('actionUrl' in data) || (data.actionUrl is string && data.actionUrl.size() <= 500))
+        && (!('whatsappUrl' in data) || (data.whatsappUrl is string && data.whatsappUrl.size() <= 500))
+        && (!('websiteUrl' in data) || (data.websiteUrl is string && data.websiteUrl.size() <= 500))
+        && (!('socialUrl' in data) || (data.socialUrl is string && data.socialUrl.size() <= 500))
+        && (!('impressions' in data) || (data.impressions is int && data.impressions >= 0))
+        && (!('clicks' in data) || (data.clicks is int && data.clicks >= 0))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // Validation Blueprint: LocalSponsor Create
+    function isValidSponsorCreate(data) {
+      return data.keys().hasAll([
+          'cityId', 'businessName', 'segment', 'neighborhood',
+          'message', 'contactLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'cityId', 'cityState', 'scopeType', 'targetNeighborhoods',
+          'neighborhoodKeys', 'targetStateUFs', 'targetCategories',
+          'boostTier', 'priorityWeight', 'status', 'startsAt', 'endsAt',
+          'showCountdown', 'isOfficialSponsor',
+          'businessName', 'segment', 'neighborhood',
+          'message', 'offerText', 'contactLabel',
+          'mediaType', 'mediaUrl', 'logoUrl', 'actionUrl',
+          'whatsappUrl', 'websiteUrl', 'socialUrl',
+          'impressions', 'clicks', 'createdAt', 'updatedAt'
+        ])
+        && isValidSponsorCommon(data);
+    }
+
+    // Validation Blueprint: LocalSponsor Update (Partial patch allowed)
+    function isValidSponsorUpdate(data) {
+      return data.keys().hasOnly([
+          'cityId', 'cityState', 'scopeType', 'targetNeighborhoods',
+          'neighborhoodKeys', 'targetStateUFs', 'targetCategories',
+          'boostTier', 'priorityWeight', 'status', 'startsAt', 'endsAt',
+          'showCountdown', 'isOfficialSponsor',
+          'businessName', 'segment', 'neighborhood',
+          'message', 'offerText', 'contactLabel',
+          'mediaType', 'mediaUrl', 'logoUrl', 'actionUrl',
+          'whatsappUrl', 'websiteUrl', 'socialUrl',
+          'impressions', 'clicks', 'createdAt', 'updatedAt'
+        ])
+        && isValidSponsorCommon(data);
+    }
+
+    function isValidResolutionBuckets(b, maxTotal) {
+      return b is map
+        && b.keys().hasAll(['under24h', 'days1to7', 'days7to30', 'over30d'])
+        && b.keys().hasOnly(['under24h', 'days1to7', 'days7to30', 'over30d'])
+        && b.under24h is int && b.under24h >= 0
+        && b.days1to7 is int && b.days1to7 >= 0
+        && b.days7to30 is int && b.days7to30 >= 0
+        && b.over30d is int && b.over30d >= 0
+        && (b.under24h + b.days1to7 + b.days7to30 + b.over30d) <= maxTotal;
+    }
+
+    // Validation Blueprint: CityStatsDoc
+    function isValidCityStats(data, cityId) {
+      return data.keys().hasAll([
+          'cityId', 'total', 'openCount', 'awaitingCount',
+          'resolvedCount', 'totalResolutionDays', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'cityId', 'stateUF', 'cityName', 'total', 'openCount', 'awaitingCount',
+          'resolvedCount', 'totalResolutionDays',
+          'topNeighborhoodName', 'topNeighborhoodCount',
+          'categoryTotalCounts', 'categoryOpenCounts',
+          'categoryResolvedCounts', 'categoryResolutionDays',
+          'resolutionBuckets', 'neighborhoodCounts',
+          'archivedStats', 'updatedAt'
+        ])
+        && data.cityId == cityId
+        && isValidCitySlug(data.cityId)
+        && (!('stateUF' in data) || (data.stateUF is string && data.stateUF.size() >= 2 && data.stateUF.size() <= 6))
+        && (!('cityName' in data) || (data.cityName is string && data.cityName.size() >= 2 && data.cityName.size() <= 80))
+        && data.total is int && data.total >= 0
+        && data.openCount is int && data.openCount >= 0
+        && data.awaitingCount is int && data.awaitingCount >= 0
+        && data.resolvedCount is int && data.resolvedCount >= 0
+        && (data.openCount + data.awaitingCount + data.resolvedCount) == data.total
+        && data.totalResolutionDays is number
+        && data.totalResolutionDays >= 0
+        && data.totalResolutionDays <= 10000000
+        && (!('topNeighborhoodName' in data) || (data.topNeighborhoodName is string && data.topNeighborhoodName.size() >= 1 && data.topNeighborhoodName.size() <= 80))
+        && (!('topNeighborhoodCount' in data) || (data.topNeighborhoodCount is int && data.topNeighborhoodCount >= 0 && data.topNeighborhoodCount <= data.total))
+        && (!('categoryTotalCounts' in data) || (data.categoryTotalCounts is map && data.categoryTotalCounts.size() <= 12))
+        && (!('categoryOpenCounts' in data) || (data.categoryOpenCounts is map && data.categoryOpenCounts.size() <= 12))
+        && (!('categoryResolvedCounts' in data) || (data.categoryResolvedCounts is map && data.categoryResolvedCounts.size() <= 12))
+        && (!('categoryResolutionDays' in data) || (data.categoryResolutionDays is map && data.categoryResolutionDays.size() <= 12))
+        && (!('resolutionBuckets' in data) || isValidResolutionBuckets(data.resolutionBuckets, data.total))
+        && (!('neighborhoodCounts' in data) || (data.neighborhoodCounts is map && data.neighborhoodCounts.size() <= 500))
+        && (!('archivedStats' in data) || (
+          data.archivedStats is map
+          && data.archivedStats.keys().hasAll(['total', 'resolvedCount', 'totalResolutionDays', 'categoryTotalCounts', 'neighborhoodCounts'])
+          && data.archivedStats.keys().hasOnly([
+            'total', 'resolvedCount', 'totalResolutionDays',
+            'categoryTotalCounts', 'categoryResolvedCounts', 'categoryResolutionDays',
+            'resolutionBuckets', 'neighborhoodCounts', 'lastArchivedAt'
+          ])
+          && data.archivedStats.total is int && data.archivedStats.total >= 0 && data.archivedStats.total <= data.total
+          && data.archivedStats.resolvedCount is int && data.archivedStats.resolvedCount >= 0 && data.archivedStats.resolvedCount <= data.resolvedCount
+          && data.archivedStats.totalResolutionDays is number && data.archivedStats.totalResolutionDays >= 0 && data.archivedStats.totalResolutionDays <= 10000000
+          && data.archivedStats.categoryTotalCounts is map && data.archivedStats.categoryTotalCounts.size() <= 12
+          && (!('categoryResolvedCounts' in data.archivedStats) || (data.archivedStats.categoryResolvedCounts is map && data.archivedStats.categoryResolvedCounts.size() <= 12))
+          && (!('categoryResolutionDays' in data.archivedStats) || (data.archivedStats.categoryResolutionDays is map && data.archivedStats.categoryResolutionDays.size() <= 12))
+          && (!('resolutionBuckets' in data.archivedStats) || isValidResolutionBuckets(data.archivedStats.resolutionBuckets, data.archivedStats.total))
+          && data.archivedStats.neighborhoodCounts is map && data.archivedStats.neighborhoodCounts.size() <= 500
+          && (!('lastArchivedAt' in data.archivedStats) || data.archivedStats.lastArchivedAt is timestamp)
+        ))
+        && data.updatedAt == request.time;
+    }
+
+    // Validation Blueprint: StateStatsDoc
+    function isValidStateStats(data, uf) {
+      return data.keys().hasAll([
+          'uf', 'stateName', 'activeCitiesCount', 'total', 'openCount',
+          'awaitingCount', 'resolvedCount', 'totalResolutionDays', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uf', 'stateName', 'activeCitiesCount', 'total', 'openCount',
+          'awaitingCount', 'resolvedCount', 'totalResolutionDays',
+          'resolutionBuckets', 'categoryTotalCounts', 'categoryOpenCounts',
+          'categoryResolvedCounts', 'categoryResolutionDays', 'updatedAt'
+        ])
+        && data.uf == uf
+        && uf is string && uf.size() == 2 && uf.matches('^[A-Z]{2}$')
+        && data.stateName is string && data.stateName.size() >= 2 && data.stateName.size() <= 40
+        && data.activeCitiesCount is int && data.activeCitiesCount >= 0 && data.activeCitiesCount <= 1000
+        && data.total is int && data.total >= 0
+        && data.openCount is int && data.openCount >= 0
+        && data.awaitingCount is int && data.awaitingCount >= 0
+        && data.resolvedCount is int && data.resolvedCount >= 0
+        && (data.openCount + data.awaitingCount + data.resolvedCount) == data.total
+        && data.totalResolutionDays is number
+        && data.totalResolutionDays >= 0
+        && data.totalResolutionDays <= 100000000
+        && (!('resolutionBuckets' in data) || isValidResolutionBuckets(data.resolutionBuckets, data.total))
+        && (!('categoryTotalCounts' in data) || (data.categoryTotalCounts is map && data.categoryTotalCounts.size() <= 12))
+        && (!('categoryOpenCounts' in data) || (data.categoryOpenCounts is map && data.categoryOpenCounts.size() <= 12))
+        && (!('categoryResolvedCounts' in data) || (data.categoryResolvedCounts is map && data.categoryResolvedCounts.size() <= 12))
+        && (!('categoryResolutionDays' in data) || (data.categoryResolutionDays is map && data.categoryResolutionDays.size() <= 12))
+        && data.updatedAt == request.time;
+    }
+
+    function hasUnchangedArchivedStats(prev, next) {
+      return (!('archivedStats' in prev) && !('archivedStats' in next))
+        || ('archivedStats' in prev && 'archivedStats' in next && next.archivedStats == prev.archivedStats);
+    }
+
+    function isValidCityStatsStep(prev, next) {
+      return next.cityId == prev.cityId
+        && hasUnchangedArchivedStats(prev, next)
+        && (
+          (
+            next.totalResolutionDays >= prev.totalResolutionDays
+            && next.totalResolutionDays <= prev.totalResolutionDays + 3650
+            && (
+              (
+                next.total == prev.total + 1
+                && next.openCount == prev.openCount + 1
+                && next.awaitingCount == prev.awaitingCount
+                && next.resolvedCount == prev.resolvedCount
+              )
+              ||
+              (
+                next.total == prev.total
+                && prev.openCount > 0
+                && next.openCount == prev.openCount - 1
+                && (
+                  (next.awaitingCount == prev.awaitingCount + 1 && next.resolvedCount == prev.resolvedCount)
+                  ||
+                  (next.awaitingCount == prev.awaitingCount && next.resolvedCount == prev.resolvedCount + 1)
+                )
+              )
+              ||
+              (
+                next.total == prev.total
+                && prev.awaitingCount > 0
+                && next.openCount == prev.openCount
+                && next.awaitingCount == prev.awaitingCount - 1
+                && next.resolvedCount == prev.resolvedCount + 1
+              )
+            )
+          )
+          ||
+          (
+            next.total < prev.total
+            && next.openCount <= prev.openCount
+            && next.awaitingCount <= prev.awaitingCount
+            && next.resolvedCount <= prev.resolvedCount
+            && next.totalResolutionDays >= 0
+            && next.totalResolutionDays <= prev.totalResolutionDays
+          )
+        );
+    }
+
+    function isValidAbuseReason(reason) {
+      return reason in [
+        'Spam ou propaganda',
+        'Venda ou golpe',
+        'Conteúdo ofensivo',
+        'Informação falsa',
+        'Privacidade (rosto/placa)',
+        'Outro'
+      ];
+    }
+
+    // Validation Blueprint: RateLimitDoc
+    function isValidRateLimitDoc(data, userId, bucket) {
+      return data.keys().hasAll([
+          'uid', 'bucket', 'lastActionAt',
+          'windowStartedAt', 'windowCount',
+          'dayStartedAt', 'dayCount'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'bucket', 'lastActionAt',
+          'windowStartedAt', 'windowCount',
+          'dayStartedAt', 'dayCount'
+        ])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.bucket == bucket
+        && data.bucket in ['reports', 'comments', 'pets']
+        && data.lastActionAt == request.time
+        && data.windowStartedAt is timestamp
+        && data.windowCount is int && data.windowCount >= 1 && data.windowCount <= 100
+        && data.dayStartedAt is timestamp
+        && data.dayCount is int && data.dayCount >= 1 && data.dayCount <= 500;
+    }
+
+    function isValidRateLimitStep(prev, next, bucket) {
+      return (!('uid' in prev) || next.uid == prev.uid)
+        && (!('bucket' in prev) || next.bucket == prev.bucket)
+        && (
+          !('lastActionAt' in prev)
+          || !(prev.lastActionAt is timestamp)
+          || request.time >= prev.lastActionAt + duration.value(bucket in ['reports', 'pets'] ? 20 : 10, 's')
+        )
+        && (
+          !('windowStartedAt' in prev)
+          || !(prev.windowStartedAt is timestamp)
+          || !('windowCount' in prev)
+          || !(prev.windowCount is int)
+          || request.time >= prev.windowStartedAt + duration.value(1, 'h')
+            ? (next.windowStartedAt == request.time && next.windowCount == 1)
+            : (
+                next.windowStartedAt == prev.windowStartedAt
+                && next.windowCount == prev.windowCount + 1
+                && next.windowCount <= (bucket in ['reports', 'pets'] ? 5 : 15)
+              )
+        )
+        && (
+          !('dayStartedAt' in prev)
+          || !(prev.dayStartedAt is timestamp)
+          || !('dayCount' in prev)
+          || !(prev.dayCount is int)
+          || request.time >= prev.dayStartedAt + duration.value(24, 'h')
+            ? (next.dayStartedAt == request.time && next.dayCount == 1)
+            : (
+                next.dayStartedAt == prev.dayStartedAt
+                && next.dayCount == prev.dayCount + 1
+                && next.dayCount <= (bucket in ['reports', 'pets'] ? 12 : 40)
+              )
+        );
+    }
+
+    // Validation Blueprint: AbuseReport
+    function isValidAbuseReport(data, reportId, userId) {
+      return data.keys().hasAll(['reportId', 'reporterId', 'reporterName', 'reason', 'createdAt'])
+        && data.keys().hasOnly(['reportId', 'reporterId', 'reporterName', 'reason', 'details', 'createdAt'])
+        && data.reportId == reportId
+        && data.reporterId == userId
+        && data.reporterId == request.auth.uid
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+        && isValidAbuseReason(data.reason)
+        && (!('details' in data) || (data.details is string && data.details.size() <= 300))
+        && data.createdAt == request.time;
+    }
+
+    // Validation Blueprint: ModerationQueueItem
+    function isValidModerationQueueItem(data, reportId) {
+      return data.keys().hasAll([
+          'reportId', 'cityId', 'reportTitle', 'reportCategory',
+          'reportNeighborhood', 'flagsCount', 'lastReason',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reportId', 'targetType', 'cityId', 'stateUF', 'reportTitle', 'reportCategory',
+          'reportNeighborhood', 'flagsCount', 'lastReason',
+          'lastDetails', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.reportId == reportId
+        && (!('targetType' in data) || data.targetType in ['report', 'pet_post'])
+        && isValidCitySlug(data.cityId)
+        && (!('stateUF' in data) || (data.stateUF is string && data.stateUF.size() >= 2 && data.stateUF.size() <= 6))
+        && data.reportTitle is string && data.reportTitle.size() >= 1 && data.reportTitle.size() <= 100
+        && (isValidCategory(data.reportCategory) || data.reportCategory == 'Causa Animal')
+        && data.reportNeighborhood is string && data.reportNeighborhood.size() >= 1 && data.reportNeighborhood.size() <= 80
+        && data.flagsCount is int && data.flagsCount >= 1
+        && isValidAbuseReason(data.lastReason)
+        && (!('lastDetails' in data) || (data.lastDetails is string && data.lastDetails.size() <= 300))
+        && data.status in ['pending', 'dismissed', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AdminOperator
+    function isValidAdminOperator(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'cityIds',
+          'addedBy', 'addedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'cityIds',
+          'stateUFs', 'stateUF', 'teamManagementMode',
+          'addedBy', 'addedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.role in ['super_admin', 'state_admin', 'regional_moderator']
+        && data.cityIds is list
+        && data.cityIds.size() <= 30
+        && (!('stateUFs' in data) || (
+          data.stateUFs is list
+          && data.stateUFs.size() <= 27
+          && (
+            data.stateUFs.size() == 0
+            || (data.stateUFs[0] is string && data.stateUFs[0].matches('^[A-Z]{2}$'))
+          )
+        ))
+        && (!('stateUF' in data) || (data.stateUF is string && data.stateUF.size() >= 2 && data.stateUF.size() <= 6))
+        && (!('teamManagementMode' in data) || data.teamManagementMode in ['free', 'approval_required'])
+        && (
+          data.role == 'super_admin'
+            ? data.cityIds.size() == 0
+            : data.role == 'state_admin'
+              ? (
+                  data.cityIds.size() == 0
+                  && ('stateUFs' in data)
+                  && data.stateUFs is list
+                  && data.stateUFs.size() >= 1
+                  && data.stateUFs[0] is string
+                  && data.stateUFs[0].matches('^[A-Z]{2}$')
+                  && ('teamManagementMode' in data)
+                  && data.teamManagementMode in ['free', 'approval_required']
+                )
+              : (data.cityIds.size() >= 1 && isValidCitySlug(data.cityIds[0]))
+        )
+        && isValidId(data.addedBy)
+        && data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AdminOperatorRequest
+    function isValidAdminRequest(data) {
+      return data.keys().hasAll([
+          'actionType', 'requestedByUid', 'requestedByName', 'requestedByEmail',
+          'stateUF', 'targetUid', 'targetEmail', 'targetDisplayName',
+          'targetCityIds', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'actionType', 'requestedByUid', 'requestedByName', 'requestedByEmail',
+          'stateUF', 'targetUid', 'targetEmail', 'targetDisplayName',
+          'targetCityIds', 'reason', 'status',
+          'reviewedByUid', 'reviewedByName', 'reviewNote',
+          'createdAt', 'updatedAt', 'reviewedAt'
+        ])
+        && data.actionType in ['add_local', 'update_local', 'remove_local']
+        && isValidId(data.requestedByUid)
+        && data.requestedByName is string && data.requestedByName.size() >= 1 && data.requestedByName.size() <= 80
+        && data.requestedByEmail is string && data.requestedByEmail.size() >= 3 && data.requestedByEmail.size() <= 160
+        && data.stateUF is string && data.stateUF.size() == 2 && data.stateUF.matches('^[A-Z]{2}$')
+        && isValidId(data.targetUid)
+        && data.targetEmail is string && data.targetEmail.size() >= 3 && data.targetEmail.size() <= 160
+        && data.targetDisplayName is string && data.targetDisplayName.size() >= 1 && data.targetDisplayName.size() <= 80
+        && data.targetCityIds is list && data.targetCityIds.size() <= 30
+        && (
+          data.actionType == 'remove_local'
+            || (data.targetCityIds.size() >= 1 && isValidCitySlug(data.targetCityIds[0]))
+        )
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 240))
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewedByUid' in data) || isValidId(data.reviewedByUid))
+        && (!('reviewedByName' in data) || (data.reviewedByName is string && data.reviewedByName.size() >= 1 && data.reviewedByName.size() <= 80))
+        && (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp);
+    }
+
+    // Validation Blueprint: AuditLogEntry
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'action', 'actorId', 'actorName', 'actorEmail', 'actorRole',
+          'cityId', 'targetType', 'targetId', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'action', 'actorId', 'actorName', 'actorEmail', 'actorRole',
+          'cityId', 'stateUF', 'targetType', 'targetId', 'summary', 'createdAt'
+        ])
+        && data.action in [
+          'report_status_updated',
+          'report_urgency_updated',
+          'report_deleted',
+          'moderation_dismissed',
+          'pet_post_deleted',
+          'pet_moderation_dismissed',
+          'sponsor_created',
+          'sponsor_updated',
+          'sponsor_deleted',
+          'city_stats_rebuilt',
+          'admin_added',
+          'admin_updated',
+          'admin_removed',
+          'admin_request_created',
+          'admin_request_approved',
+          'admin_request_rejected',
+          'verified_account_granted',
+          'verified_account_updated',
+          'verified_account_revoked',
+          'verification_request_rejected',
+          'affiliate_created',
+          'affiliate_updated',
+          'affiliate_deleted'
+        ]
+        && data.actorId == request.auth.uid
+        && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160
+        && data.actorRole in ['super_admin', 'state_admin', 'regional_moderator']
+        && isValidCitySlug(data.cityId)
+        && (!('stateUF' in data) || (data.stateUF is string && data.stateUF.size() >= 2 && data.stateUF.size() <= 6))
+        && data.targetType in [
+          'report', 'pet_post', 'moderation', 'sponsor', 'city_stats',
+          'admin', 'admin_request', 'verified_account', 'verification_request', 'affiliate'
+        ]
+        && isValidId(data.targetId)
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.createdAt == request.time;
+    }
+
+    // Validation Blueprint: BetaFeedback
+    function isValidBetaFeedback(data) {
+      return data.keys().hasAll([
+          'type', 'rating', 'wouldRecommend', 'message',
+          'authorId', 'authorName', 'cityId', 'cityName',
+          'activeTab', 'deviceType', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'type', 'rating', 'wouldRecommend', 'message',
+          'authorId', 'authorName', 'cityId', 'cityName',
+          'activeTab', 'deviceType', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.type in ['bug', 'suggestion', 'praise']
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.wouldRecommend in ['yes', 'maybe', 'no']
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 800
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidCitySlug(data.cityId)
+        && data.cityName is string && data.cityName.size() >= 2 && data.cityName.size() <= 80
+        && data.activeTab in ['feed', 'map', 'pets', 'resolved', 'stats']
+        && data.deviceType in ['mobile', 'desktop']
+        && data.status in ['new', 'reviewed', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AppLaunchConfig
+    function isValidAppLaunchConfig(data) {
+      return data.keys().hasAll(['showLaunchTestBanner', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['showLaunchTestBanner', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && data.showLaunchTestBanner is bool
+        && data.updatedBy == request.auth.uid
+        && isValidId(data.updatedBy)
+        && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80
+        && data.updatedAt == request.time;
+    }
+
+    // Validation Blueprint: PetPost
+    function isValidPetPost(data) {
+      return data.keys().hasAll([
+          'postType', 'status', 'cityId', 'cityName', 'cityState', 'neighborhood',
+          'species', 'size', 'ageGroup', 'title', 'description',
+          'authorId', 'authorName', 'commentsCount', 'interestCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'postType', 'status', 'cityId', 'cityName', 'cityState', 'neighborhood',
+          'species', 'size', 'ageGroup', 'title', 'description', 'photoUrl',
+          'vaccinated', 'neutered', 'adoptionExpiresAt',
+          'situation', 'referencePoint', 'lat', 'lng',
+          'authorId', 'authorName', 'authorPhotoUrl',
+          'authorIsOfficial', 'authorOfficialRole', 'authorBadgeType', 'authorTier',
+          'commentsCount', 'interestCount', 'supportCount', 'shareCount', 'lastCommentId',
+          'closedAt', 'mediaArchivedAt', 'retentionArchived',
+          'createdAt', 'updatedAt', 'editedAt'
+        ])
+        && data.postType in ['adoption', 'rescue']
+        && (
+          data.postType == 'adoption'
+            ? (
+              data.status in ['available', 'adopted']
+              && !('situation' in data)
+              && !('referencePoint' in data)
+              && !('lat' in data)
+              && !('lng' in data)
+              && (!('adoptionExpiresAt' in data) || (data.adoptionExpiresAt is string && data.adoptionExpiresAt.size() >= 10 && data.adoptionExpiresAt.size() <= 40))
+            )
+            : (
+              data.status in ['needs_help', 'in_care', 'rescued']
+              && !('adoptionExpiresAt' in data)
+              && 'situation' in data
+              && data.situation in ['abandoned', 'injured', 'lost']
+              && (!('referencePoint' in data) || (data.referencePoint is string && data.referencePoint.size() <= 160))
+              && (!('lat' in data) || (data.lat is number && data.lat >= -90 && data.lat <= 90))
+              && (!('lng' in data) || (data.lng is number && data.lng >= -180 && data.lng <= 180))
+            )
+        )
+        && isValidCitySlug(data.cityId)
+        && data.cityName is string && data.cityName.size() >= 2 && data.cityName.size() <= 80
+        && data.cityState is string && data.cityState.size() >= 2 && data.cityState.size() <= 4
+        && data.neighborhood is string && data.neighborhood.size() >= 2 && data.neighborhood.size() <= 80
+        && data.species in ['dog', 'cat', 'other']
+        && data.size in ['small', 'medium', 'large']
+        && data.ageGroup in ['puppy', 'adult', 'senior']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 1000
+        && (
+          ('photoUrl' in data && data.photoUrl is string && data.photoUrl.size() >= 1 && data.photoUrl.size() <= 320000)
+          || ('mediaArchivedAt' in data && data.mediaArchivedAt is timestamp)
+        )
+        && (!('vaccinated' in data) || data.vaccinated is bool)
+        && (!('neutered' in data) || data.neutered is bool)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 45000))
+        && (!('authorIsOfficial' in data) || data.authorIsOfficial is bool)
+        && (!('authorOfficialRole' in data) || (data.authorOfficialRole is string && data.authorOfficialRole.size() <= 80))
+        && (!('authorBadgeType' in data) || data.authorBadgeType in ['municipal', 'ngo', 'expert', 'mandate'])
+        && (!('authorTier' in data) || (data.authorTier is int && data.authorTier >= 1 && data.authorTier <= 5))
+        && data.commentsCount is int && data.commentsCount >= 0
+        && data.interestCount is int && data.interestCount >= 0
+        && (!('supportCount' in data) || (data.supportCount is int && data.supportCount >= 0))
+        && (!('shareCount' in data) || (data.shareCount is int && data.shareCount >= 0))
+        && (!('lastCommentId' in data) || isValidId(data.lastCommentId))
+        && (!('closedAt' in data) || data.closedAt is timestamp)
+        && (!('mediaArchivedAt' in data) || data.mediaArchivedAt is timestamp)
+        && (!('retentionArchived' in data) || data.retentionArchived is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('editedAt' in data) || data.editedAt is timestamp);
+    }
+
+    function currentPetSupportCount(data) {
+      return ('supportCount' in data) ? data.supportCount : 0;
+    }
+
+    function currentPetShareCount(data) {
+      return ('shareCount' in data) ? data.shareCount : 0;
+    }
+
+    function isValidPetSupportDoc(data, postId, userId) {
+      return data.keys().hasAll(['uid', 'postId', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'postId', 'createdAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.postId == postId
+        && data.createdAt == request.time;
+    }
+
+    function isValidPetPostAuthorIdentitySync(data, prev) {
+      return isSignedIn()
+        && prev.authorId == request.auth.uid
+        && data.authorId == prev.authorId
+        && data.createdAt == prev.createdAt
+        && data.updatedAt == request.time
+        && data.diff(prev).affectedKeys().hasOnly(['authorName', 'authorPhotoUrl', 'updatedAt'])
+        && 'authorName' in data
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 80
+        && (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 45000));
+    }
+
+    // Validation Blueprint: PetInterest (Option B strict privacy)
+    function isValidPetInterest(data, postId, applicantUid) {
+      return data.keys().hasAll([
+          'postId', 'postAuthorId', 'applicantUid', 'applicantName',
+          'housingType', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'postId', 'postAuthorId', 'postTitle', 'postCityId', 'postPhotoUrl',
+          'applicantUid', 'applicantName', 'applicantPhotoUrl',
+          'housingType', 'message', 'applicantContact', 'status',
+          'donorContact', 'donorReply', 'createdAt', 'updatedAt'
+        ])
+        && data.postId == postId
+        && isValidId(data.postAuthorId)
+        && (!('postTitle' in data) || (data.postTitle is string && data.postTitle.size() <= 100))
+        && (!('postCityId' in data) || isValidCitySlug(data.postCityId))
+        && (!('postPhotoUrl' in data) || (data.postPhotoUrl is string && data.postPhotoUrl.size() <= 320000))
+        && data.applicantUid == applicantUid
+        && isValidId(data.applicantUid)
+        && data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 80
+        && (!('applicantPhotoUrl' in data) || (data.applicantPhotoUrl is string && data.applicantPhotoUrl.size() <= 45000))
+        && data.housingType in ['house_yard', 'screened_apartment', 'farm', 'other']
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 500
+        && (!('applicantContact' in data) || (data.applicantContact is string && data.applicantContact.size() <= 60))
+        && data.status in ['pending', 'accepted', 'declined', 'withdrawn']
+        && (!('donorContact' in data) || (data.donorContact is string && data.donorContact.size() <= 60))
+        && (!('donorReply' in data) || (data.donorReply is string && data.donorReply.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PetComment
+    function isValidPetComment(data, postId) {
+      return data.keys().hasAll(['postId', 'authorId', 'authorName', 'text', 'createdAt'])
+        && data.keys().hasOnly([
+          'postId', 'authorId', 'authorName', 'authorPhotoUrl', 'text',
+          'isOfficial', 'officialRole', 'badgeType', 'authorTier',
+          'parentCommentId', 'replyToAuthorId', 'replyToAuthorName',
+          'createdAt'
+        ])
+        && data.postId == postId
+        && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 45000))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && (!('isOfficial' in data) || data.isOfficial is bool)
+        && (!('officialRole' in data) || (data.officialRole is string && data.officialRole.size() <= 80))
+        && (!('badgeType' in data) || data.badgeType in ['municipal', 'ngo', 'expert', 'mandate'])
+        && (!('authorTier' in data) || (data.authorTier is int && data.authorTier >= 1 && data.authorTier <= 5))
+        && (!('parentCommentId' in data) || isValidId(data.parentCommentId))
+        && (!('replyToAuthorId' in data) || ('parentCommentId' in data && isValidId(data.replyToAuthorId)))
+        && (!('replyToAuthorName' in data) || ('parentCommentId' in data && data.replyToAuthorName is string && data.replyToAuthorName.size() >= 1 && data.replyToAuthorName.size() <= 80))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVerifiedAccount(data, uid) {
+      return data.keys().hasAll(['uid', 'type', 'entityName', 'cityId', 'badgeLabel', 'verifiedAt'])
+        && data.keys().hasOnly(['uid', 'type', 'entityName', 'cityId', 'badgeLabel', 'validUntil', 'verifiedAt'])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.type in ['municipal', 'ngo', 'expert', 'mandate']
+        && data.entityName is string && data.entityName.size() >= 2 && data.entityName.size() <= 100
+        && isValidCitySlug(data.cityId)
+        && data.badgeLabel is string && data.badgeLabel.size() >= 2 && data.badgeLabel.size() <= 60
+        && (!('validUntil' in data) || data.validUntil is timestamp)
+        && (data.type != 'mandate' || ('validUntil' in data))
+        && data.verifiedAt is timestamp;
+    }
+
+    function isValidVerificationRequest(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'requesterEmail', 'requesterName', 'type', 'entityName',
+          'badgeLabel', 'cityId', 'cityName', 'cityState', 'documentInfo',
+          'justification', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'requesterEmail', 'requesterName', 'type', 'entityName',
+          'badgeLabel', 'cityId', 'cityName', 'cityState', 'documentInfo',
+          'requestedValidUntil', 'verificationCode', 'documentPhotos',
+          'evidenceLink', 'justification', 'status',
+          'reviewedByUid', 'reviewedByName', 'reviewNote',
+          'createdAt', 'updatedAt', 'reviewedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.requesterEmail is string && data.requesterEmail.size() >= 3 && data.requesterEmail.size() <= 160
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80
+        && data.type in ['municipal', 'ngo', 'expert', 'mandate']
+        && data.entityName is string && data.entityName.size() >= 2 && data.entityName.size() <= 100
+        && data.badgeLabel is string && data.badgeLabel.size() >= 2 && data.badgeLabel.size() <= 60
+        && isValidCitySlug(data.cityId)
+        && data.cityName is string && data.cityName.size() >= 2 && data.cityName.size() <= 80
+        && data.cityState is string && data.cityState.size() == 2 && data.cityState.matches('^[A-Z]{2}$')
+        && data.documentInfo is string && data.documentInfo.size() >= 3 && data.documentInfo.size() <= 120
+        && (!('requestedValidUntil' in data) || (data.requestedValidUntil is string && data.requestedValidUntil.size() == 10 && data.requestedValidUntil.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('verificationCode' in data) || (data.verificationCode is string && data.verificationCode.size() == 9 && data.verificationCode.matches('^OLHO-[0-9]{4}$')))
+        && (!('documentPhotos' in data) || (
+          data.documentPhotos is list
+          && data.documentPhotos.size() >= 1
+          && data.documentPhotos.size() <= 2
+          && data.documentPhotos[0] is string
+          && data.documentPhotos[0].size() >= 10
+          && data.documentPhotos[0].size() <= 320000
+          && (data.documentPhotos.size() < 2 || (data.documentPhotos[1] is string && data.documentPhotos[1].size() >= 10 && data.documentPhotos[1].size() <= 320000))
+        ))
+        && (!('evidenceLink' in data) || (data.evidenceLink is string && data.evidenceLink.size() <= 300))
+        && data.justification is string && data.justification.size() >= 10 && data.justification.size() <= 500
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewedByUid' in data) || isValidId(data.reviewedByUid))
+        && (!('reviewedByName' in data) || (data.reviewedByName is string && data.reviewedByName.size() >= 1 && data.reviewedByName.size() <= 80))
+        && (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp);
+    }
+
+    function isValidAffiliateCode(code) {
+      return code is string && code.size() >= 3 && code.size() <= 24 && code.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isValidAffiliateAccount(data, code) {
+      return data.keys().hasAll([
+          'code', 'affiliateUid', 'affiliateName', 'status',
+          'referralsCount', 'qualifiedCount', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'affiliateUid', 'affiliateName', 'status', 'note',
+          'referralsCount', 'qualifiedCount', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.code == code
+        && isValidAffiliateCode(data.code)
+        && isValidId(data.affiliateUid)
+        && data.affiliateName is string && data.affiliateName.size() >= 1 && data.affiliateName.size() <= 80
+        && data.status in ['active', 'paused']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 120))
+        && data.referralsCount is int && data.referralsCount >= 0
+        && data.qualifiedCount is int && data.qualifiedCount >= 0 && data.qualifiedCount <= data.referralsCount
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAffiliateReferral(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'userDisplayName', 'affiliateCode', 'affiliateUid',
+          'source', 'isQualified', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'userDisplayName', 'affiliateCode', 'affiliateUid', 'cityId',
+          'source', 'isQualified', 'qualifiedAction', 'qualifiedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.userDisplayName is string && data.userDisplayName.size() >= 1 && data.userDisplayName.size() <= 80
+        && isValidAffiliateCode(data.affiliateCode)
+        && isValidId(data.affiliateUid)
+        && data.affiliateUid != data.uid
+        && (!('cityId' in data) || isValidCitySlug(data.cityId))
+        && data.source in ['link', 'manual']
+        && data.isQualified is bool
+        && (!('qualifiedAction' in data) || data.qualifiedAction in ['report_created', 'report_confirmed', 'comment_added', 'pet_created', 'pet_supported'])
+        && (!('qualifiedAt' in data) || data.qualifiedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasNoOfficialCommentFields(data) {
+      return !('isOfficial' in data) && !('officialRole' in data) && !('badgeType' in data);
+    }
+
+    function isVerifiedAccountActive(accountData) {
+      return !('validUntil' in accountData)
+        || accountData.validUntil == null
+        || (accountData.validUntil is timestamp && accountData.validUntil > request.time);
+    }
+
+    function matchesVerifiedCommentData(data, targetCityId, accountData) {
+      return data.badgeType == accountData.type
+        && data.officialRole == accountData.badgeLabel
+        && isVerifiedAccountActive(accountData)
+        && (
+          data.badgeType != 'municipal'
+          || (('cityId' in accountData) && accountData.cityId == targetCityId)
+        );
+    }
+
+    function isValidOfficialCommentClaim(data, targetCityId) {
+      return hasNoOfficialCommentFields(data)
+        || (
+          ('isOfficial' in data)
+          && data.isOfficial == true
+          && ('officialRole' in data)
+          && ('badgeType' in data)
+          && exists(/databases/$(database)/documents/verified_accounts/$(request.auth.uid))
+          && matchesVerifiedCommentData(
+            data,
+            targetCityId,
+            get(/databases/$(database)/documents/verified_accounts/$(request.auth.uid)).data
+          )
+        );
+    }
+
+    function hasNoOfficialAuthorFields(data) {
+      return !('authorIsOfficial' in data) && !('authorOfficialRole' in data) && !('authorBadgeType' in data);
+    }
+
+    function matchesVerifiedAuthorData(data, accountData) {
+      return data.authorBadgeType == accountData.type
+        && data.authorOfficialRole == accountData.badgeLabel
+        && isVerifiedAccountActive(accountData)
+        && (
+          data.authorBadgeType != 'municipal'
+          || (('cityId' in accountData) && accountData.cityId == data.cityId)
+        );
+    }
+
+    function isValidOfficialAuthorClaim(data) {
+      return hasNoOfficialAuthorFields(data)
+        || (
+          ('authorIsOfficial' in data)
+          && data.authorIsOfficial == true
+          && ('authorOfficialRole' in data)
+          && ('authorBadgeType' in data)
+          && exists(/databases/$(database)/documents/verified_accounts/$(request.auth.uid))
+          && matchesVerifiedAuthorData(
+            data,
+            get(/databases/$(database)/documents/verified_accounts/$(request.auth.uid)).data
+          )
+        );
+    }
+
+    // Public User Profiles (No PII; readable publicly to show contributor names/avatars on feed; Super Admin can list)
+    match /users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicUser(incoming(), userId)
+        && !('citizenBadge' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicUser(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'neighborhood', 'homeCityId', 'homeState', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Private User Info (Email, notification preferences, tokens & inbox strictly isolated to owner)
+    match /users_private/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPrivateUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPrivateUser(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'homeCityId', 'neighborhood', 'neighborhoodKey', 'notificationPrefs', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId)
+        && isOwner(userId)
+        && !existsAfter(/databases/$(database)/documents/users/$(userId));
+
+      match /confirmations/{reportId} {
+        allow get: if isValidId(userId) && isValidId(reportId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(reportId) && isOwner(userId)
+          && isValidConfirmationDoc(incoming(), reportId, userId);
+        allow delete: if isValidId(userId) && isValidId(reportId) && isOwner(userId);
+        allow update: if false;
+      }
+
+      match /pet_supports/{postId} {
+        allow get: if isValidId(userId) && isValidId(postId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(postId) && isOwner(userId)
+          && isValidPetSupportDoc(incoming(), postId, userId);
+        allow delete: if isValidId(userId) && isValidId(postId) && isOwner(userId);
+        allow update: if false;
+      }
+
+      match /rate_limits/{bucket} {
+        allow get: if isValidId(userId) && bucket in ['reports', 'comments', 'pets'] && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(userId)
+          && bucket in ['reports', 'comments', 'pets']
+          && isOwner(userId)
+          && isValidRateLimitDoc(incoming(), userId, bucket)
+          && incoming().windowStartedAt == request.time
+          && incoming().windowCount == 1
+          && incoming().dayStartedAt == request.time
+          && incoming().dayCount == 1;
+        allow update: if isValidId(userId)
+          && bucket in ['reports', 'comments', 'pets']
+          && isOwner(userId)
+          && isValidRateLimitDoc(incoming(), userId, bucket)
+          && (isAnyOperator() || isValidRateLimitStep(existing(), incoming(), bucket));
+        allow delete: if isValidId(userId)
+          && bucket in ['reports', 'comments', 'pets']
+          && isOwner(userId)
+          && !existsAfter(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /fcm_tokens/{tokenId} {
+        allow get: if isValidId(userId) && isValidId(tokenId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(tokenId)
+          && isOwner(userId)
+          && isValidFcmTokenDoc(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(tokenId)
+          && isOwner(userId)
+          && isValidFcmTokenDoc(incoming(), userId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['token', 'platform', 'userAgent', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(tokenId) && isOwner(userId);
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if false;
+        allow update: if isValidId(userId)
+          && isValidId(notificationId)
+          && isOwner(userId)
+          && isValidAppNotification(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().type == existing().type
+          && incoming().title == existing().title
+          && incoming().body == existing().body
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+      }
+    }
+
+    // Civic Reports (Open read access, authenticated verified participation)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId);
+      allow list: if true;
+
+      allow create: if isValidId(reportId)
+        && isSignedIn()
+        && isValidReport(incoming())
+        && isValidOfficialAuthorClaim(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'Em aberto'
+        && incoming().confirmations == 1
+        && incoming().commentsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !('resolvedAt' in incoming())
+        && !('lastCommentId' in incoming())
+        && !('mediaArchivedAt' in incoming())
+        && !('retentionArchived' in incoming())
+        && !('authorTier' in incoming())
+        && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+        && (
+          isAnyOperator()
+          || (
+            existsAfter(/databases/$(database)/documents/users_private/$(request.auth.uid)/rate_limits/reports)
+            && getAfter(/databases/$(database)/documents/users_private/$(request.auth.uid)/rate_limits/reports).data.lastActionAt == request.time
+          )
+        )
+        && (
+          !(incoming().category in ['Sem Energia', 'Sem Água', 'Alagamento'])
+            ? (!('affectedStreetsCount' in incoming()) && !('lastStreetId' in incoming()) && !('outageCoverage' in incoming()))
+            : (
+              incoming().affectedStreetsCount == 1
+              && 'lastStreetId' in incoming()
+              && isValidId(incoming().lastStreetId)
+              && (!('outageCoverage' in incoming()) || isValidOutageCoverage(incoming().outageCoverage))
+              && existsAfter(/databases/$(database)/documents/reports/$(reportId)/affected_streets/$(incoming().lastStreetId))
+            )
+        );
+
+      allow update: if isValidId(reportId)
+        && isSignedIn()
+        && (
+          isValidReportAuthorIdentitySync(incoming(), existing())
+          || (
+            isValidReport(incoming())
+            && incoming().authorId == existing().authorId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+          // Admin override (moderation status and urgency adjustments scoped by city RBAC)
+          (
+            isCityAdmin(existing().cityId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'resolvedAt', 'urgency', 'urgencyReason', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 1: Toggle confirmation vote atomically with subcollection confirmation doc
+          (
+            existing().status != 'Resolvido'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['confirmations', 'updatedAt'])
+            && (
+              (
+                incoming().confirmations == existing().confirmations + 1
+                && !exists(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+              )
+              ||
+              (
+                incoming().confirmations == existing().confirmations - 1
+                && exists(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+              )
+            )
+          )
+          ||
+          // Action 2: Atomically increment comment count together with new comment creation
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentId', 'updatedAt'])
+            && incoming().commentsCount == existing().commentsCount + 1
+            && 'lastCommentId' in incoming()
+            && isValidId(incoming().lastCommentId)
+            && !exists(/databases/$(database)/documents/reports/$(reportId)/comments/$(incoming().lastCommentId))
+            && existsAfter(/databases/$(database)/documents/reports/$(reportId)/comments/$(incoming().lastCommentId))
+          )
+          ||
+          // Action 3: Submit resolution proof (anyone -> 'Aguardando confirmação'; only author/admin -> direct 'Resolvido')
+          (
+            existing().status == 'Em aberto'
+            && incoming().status in ['Aguardando confirmação', 'Resolvido']
+            && incoming().resolutionSubmittedById == request.auth.uid
+            && incoming().resolutionSubmittedAt == request.time
+            && incoming().resolutionConfirmationsCount == 1
+            && (
+              incoming().status == 'Aguardando confirmação'
+                ? (!('resolvedAt' in incoming()) && incoming().diff(existing()).affectedKeys().hasOnly([
+                    'status', 'resolutionNote', 'resolutionPhotoUrl', 'resolutionSubmittedAt',
+                    'resolutionSubmittedBy', 'resolutionSubmittedById', 'resolutionConfirmationsCount',
+                    'resolvedAt', 'updatedAt'
+                  ]))
+                : (
+                    (existing().authorId == request.auth.uid || isCityAdmin(existing().cityId))
+                    && incoming().resolvedAt == request.time
+                    && incoming().diff(existing()).affectedKeys().hasOnly([
+                      'status', 'resolutionNote', 'resolutionPhotoUrl', 'resolutionSubmittedAt',
+                      'resolutionSubmittedBy', 'resolutionSubmittedById', 'resolutionConfirmationsCount', 'resolvedAt', 'updatedAt'
+                    ])
+                  )
+            )
+          )
+          ||
+          // Action 4: Community confirms awaiting resolution -> transitions to terminal 'Resolvido'
+          (
+            existing().status == 'Aguardando confirmação'
+            && incoming().status == 'Resolvido'
+            && incoming().resolvedAt == request.time
+            && (
+              !('resolutionConfirmationsCount' in existing())
+              || !(existing().resolutionConfirmationsCount is int)
+                ? incoming().resolutionConfirmationsCount == 2
+                : incoming().resolutionConfirmationsCount == existing().resolutionConfirmationsCount + 1
+            )
+            && !exists(/databases/$(database)/documents/reports/$(reportId)/resolution_confirmations/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/reports/$(reportId)/resolution_confirmations/$(request.auth.uid))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'resolutionConfirmationsCount', 'resolvedAt', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 5: Join active utility outage (Sem Energia / Sem Água) with scalable /affected_streets subcollection
+          (
+            existing().category in ['Sem Energia', 'Sem Água', 'Alagamento']
+            && existing().status != 'Resolvido'
+            && 'lastStreetId' in incoming()
+            && isValidId(incoming().lastStreetId)
+            && incoming().affectedStreetsCount == currentAffectedCount(existing()) + 1
+            && !exists(/databases/$(database)/documents/reports/$(reportId)/affected_streets/$(incoming().lastStreetId))
+            && existsAfter(/databases/$(database)/documents/reports/$(reportId)/affected_streets/$(incoming().lastStreetId))
+            && (!('outageCoverage' in incoming()) || !('outageCoverage' in existing()) || outageCoverageRank(incoming().outageCoverage) >= outageCoverageRank(existing().outageCoverage))
+            && (
+              (
+                incoming().confirmations == existing().confirmations + 1
+                && !exists(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['confirmations', 'affectedStreetsCount', 'lastStreetId', 'outageCoverage', 'updatedAt'])
+              )
+              ||
+              (
+                exists(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['affectedStreetsCount', 'lastStreetId', 'outageCoverage', 'updatedAt'])
+              )
+            )
+          )
+          ||
+          // Action 6: Reinforce an already-mapped canonical street on active utility outage
+          (
+            existing().category in ['Sem Energia', 'Sem Água', 'Alagamento']
+            && existing().status != 'Resolvido'
+            && (!('outageCoverage' in incoming()) || !('outageCoverage' in existing()) || outageCoverageRank(incoming().outageCoverage) >= outageCoverageRank(existing().outageCoverage))
+            && (
+              (
+                incoming().confirmations == existing().confirmations + 1
+                && !exists(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['confirmations', 'outageCoverage', 'updatedAt'])
+              )
+              ||
+              (
+                exists(/databases/$(database)/documents/reports/$(reportId)/confirmations/$(request.auth.uid))
+                && incoming().diff(existing()).affectedKeys().hasOnly(['outageCoverage', 'updatedAt'])
+              )
+            )
+          )
+          ||
+          // Action 7: Author edits open report content (Option 1A)
+          (
+            existing().status == 'Em aberto'
+            && existing().authorId == request.auth.uid
+            && incoming().cityId == existing().cityId
+            && incoming().cityName == existing().cityName
+            && incoming().cityState == existing().cityState
+            && incoming().status == existing().status
+            && incoming().confirmations == existing().confirmations
+            && incoming().commentsCount == existing().commentsCount
+            && incoming().editedAt == request.time
+            && (existing().confirmations <= 1 || incoming().category == existing().category)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'category', 'urgency', 'urgencyReason',
+              'address', 'neighborhood', 'lat', 'lng', 'geohash', 'photoUrl', 'outageCoverage',
+              'editedAt', 'updatedAt'
+            ])
+          )
+          )
+        )
+        );
+
+      allow delete: if isValidId(reportId) && (
+        isCityAdmin(existing().cityId)
+        || (isSignedIn() && existing().authorId == request.auth.uid)
+      );
+
+      // Subcollection: Confirmations ("Também me afeta")
+      match /confirmations/{userId} {
+        allow get: if isValidId(reportId) && isValidId(userId) && isOwner(userId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+        allow create: if isValidId(reportId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidConfirmationDoc(incoming(), reportId, userId)
+          && existsAfter(/databases/$(database)/documents/reports/$(reportId));
+
+        allow delete: if isValidId(reportId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.confirmations
+             == get(/databases/$(database)/documents/reports/$(reportId)).data.confirmations - 1;
+
+        allow update: if false;
+      }
+
+      // Subcollection: Resolution Confirmations ("Sim, foi resolvido!")
+      match /resolution_confirmations/{userId} {
+        allow get: if isValidId(reportId) && isValidId(userId) && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(reportId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidConfirmationDoc(incoming(), reportId, userId)
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && get(/databases/$(database)/documents/reports/$(reportId)).data.status == 'Aguardando confirmação'
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.status == 'Resolvido';
+
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Community Comments
+      match /comments/{commentId} {
+        allow get: if isValidId(reportId) && isValidId(commentId);
+        allow list: if isValidId(reportId);
+
+        allow create: if isValidId(reportId)
+          && isValidId(commentId)
+          && isSignedIn()
+          && isValidComment(incoming(), reportId)
+          && !('authorTier' in incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && (
+            !('parentCommentId' in incoming())
+            || (
+              incoming().parentCommentId != commentId
+              && exists(/databases/$(database)/documents/reports/$(reportId)/comments/$(incoming().parentCommentId))
+            )
+          )
+          && isValidOfficialCommentClaim(incoming(), get(/databases/$(database)/documents/reports/$(reportId)).data.cityId)
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.commentsCount
+             == get(/databases/$(database)/documents/reports/$(reportId)).data.commentsCount + 1
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.lastCommentId == commentId
+          && (
+            isAnyOperator()
+            || (
+              existsAfter(/databases/$(database)/documents/users_private/$(request.auth.uid)/rate_limits/comments)
+              && getAfter(/databases/$(database)/documents/users_private/$(request.auth.uid)/rate_limits/comments).data.lastActionAt == request.time
+            )
+          );
+
+        allow update: if isValidId(reportId)
+          && isValidId(commentId)
+          && isSignedIn()
+          && existing().authorId == request.auth.uid
+          && isValidComment(incoming(), reportId)
+          && incoming().reportId == existing().reportId
+          && incoming().authorId == existing().authorId
+          && incoming().text == existing().text
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['authorName', 'authorPhotoUrl']);
+
+        allow delete: if false;
+      }
+
+      // Subcollection: Affected Streets for scaled power outage mapping
+      match /affected_streets/{streetId} {
+        allow get: if isValidId(reportId) && isValidId(streetId);
+        allow list: if isValidId(reportId);
+
+        allow create: if isValidId(reportId)
+          && isValidId(streetId)
+          && isSignedIn()
+          && isValidAffectedStreet(incoming(), reportId, streetId)
+          && !('osmWayIds' in incoming())
+          && !('osmResolvedAt' in incoming())
+          && !('geometrySegments' in incoming())
+          && 'reportsCount' in incoming()
+          && incoming().reportsCount == 1
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && !exists(/databases/$(database)/documents/reports/$(reportId)/street_participants/$(streetId + '__' + request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/reports/$(reportId)/street_participants/$(streetId + '__' + request.auth.uid))
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)/street_participants/$(streetId + '__' + request.auth.uid)).data.streetKey == streetId
+          && (
+            (
+              exists(/databases/$(database)/documents/reports/$(reportId))
+              && isValidOutageParentReport(get(/databases/$(database)/documents/reports/$(reportId)).data)
+              && existsAfter(/databases/$(database)/documents/reports/$(reportId))
+              && isValidOutageAfterCreate(getAfter(/databases/$(database)/documents/reports/$(reportId)).data, streetId, 2)
+            )
+            ||
+            (
+              !exists(/databases/$(database)/documents/reports/$(reportId))
+              && existsAfter(/databases/$(database)/documents/reports/$(reportId))
+              && isValidOutageAfterCreate(getAfter(/databases/$(database)/documents/reports/$(reportId)).data, streetId, 1)
+            )
+          );
+
+        allow update: if isValidId(reportId)
+          && isValidId(streetId)
+          && isSignedIn()
+          && isValidAffectedStreet(incoming(), reportId, streetId)
+          && incoming().reportId == existing().reportId
+          && incoming().streetKey == existing().streetKey
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && isValidOutageParentReport(get(/databases/$(database)/documents/reports/$(reportId)).data)
+          && (
+            !('coverageScope' in existing())
+            || (
+              'coverageScope' in incoming()
+              && outageCoverageRank(incoming().coverageScope) >= outageCoverageRank(existing().coverageScope)
+            )
+          )
+          && (
+            (
+              existing().authorId != request.auth.uid
+              && !exists(/databases/$(database)/documents/reports/$(reportId)/street_participants/$(streetId + '__' + request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/reports/$(reportId)/street_participants/$(streetId + '__' + request.auth.uid))
+              && getAfter(/databases/$(database)/documents/reports/$(reportId)/street_participants/$(streetId + '__' + request.auth.uid)).data.streetKey == streetId
+              && (
+                !('reportsCount' in existing()) || !(existing().reportsCount is int)
+                  ? incoming().reportsCount == 2
+                  : incoming().reportsCount == existing().reportsCount + 1
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'coverageScope', 'reportsCount', 'points', 'updatedAt'
+              ])
+            )
+            ||
+            (
+              (
+                exists(/databases/$(database)/documents/reports/$(reportId)/street_participants/$(streetId + '__' + request.auth.uid))
+                || existing().authorId == request.auth.uid
+              )
+              && (
+                !('reportsCount' in existing())
+                  ? !('reportsCount' in incoming())
+                  : incoming().reportsCount == existing().reportsCount
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'coverageScope', 'points', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(reportId)
+          && isValidId(streetId)
+          && (
+            isSuperAdmin()
+            || (
+              exists(/databases/$(database)/documents/reports/$(reportId))
+              && (
+                isCityAdmin(get(/databases/$(database)/documents/reports/$(reportId)).data.cityId)
+                || (
+                  isSignedIn()
+                  && get(/databases/$(database)/documents/reports/$(reportId)).data.authorId == request.auth.uid
+                )
+              )
+            )
+          );
+      }
+
+      // Subcollection: Street Participants (1 unique participation per UID per street)
+      match /street_participants/{participantId} {
+        allow get: if isValidId(reportId)
+          && isValidId(participantId)
+          && isSignedIn()
+          && (
+            isStreetParticipantOwnerId(participantId)
+            || isSuperAdmin()
+            || (
+              exists(/databases/$(database)/documents/reports/$(reportId))
+              && isCityAdmin(get(/databases/$(database)/documents/reports/$(reportId)).data.cityId)
+            )
+          );
+        allow list: if false;
+
+        allow create: if isValidId(reportId)
+          && isValidId(participantId)
+          && isSignedIn()
+          && isValidStreetParticipant(incoming(), reportId, participantId)
+          && incoming().uid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && !exists(/databases/$(database)/documents/reports/$(reportId)/street_participants/$(participantId))
+          && existsAfter(/databases/$(database)/documents/reports/$(reportId)/affected_streets/$(incoming().streetKey));
+
+        allow update: if isValidId(reportId)
+          && isValidId(participantId)
+          && isSignedIn()
+          && isValidStreetParticipant(incoming(), reportId, participantId)
+          && existing().uid == request.auth.uid
+          && incoming().reportId == existing().reportId
+          && incoming().streetKey == existing().streetKey
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && outageCoverageRank(incoming().coverageScope) >= outageCoverageRank(existing().coverageScope)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['coverageScope', 'updatedAt'])
+          && exists(/databases/$(database)/documents/reports/$(reportId)/affected_streets/$(existing().streetKey));
+
+        allow delete: if isValidId(reportId)
+          && isValidId(participantId)
+          && (
+            isSuperAdmin()
+            || (
+              exists(/databases/$(database)/documents/reports/$(reportId))
+              && (
+                isCityAdmin(get(/databases/$(database)/documents/reports/$(reportId)).data.cityId)
+                || (
+                  isSignedIn()
+                  && get(/databases/$(database)/documents/reports/$(reportId)).data.authorId == request.auth.uid
+                )
+              )
+            )
+          );
+      }
+
+      // Subcollection: Abuse/Spam Reports (1 unique flag per user)
+      match /abuse_reports/{userId} {
+        allow get: if isValidId(reportId)
+          && isValidId(userId)
+          && (
+            isOwner(userId)
+            || isSuperAdmin()
+            || (
+              exists(/databases/$(database)/documents/reports/$(reportId))
+              && isCityAdmin(get(/databases/$(database)/documents/reports/$(reportId)).data.cityId)
+            )
+          );
+        allow list: if isValidId(reportId)
+          && (
+            isSuperAdmin()
+            || (
+              exists(/databases/$(database)/documents/reports/$(reportId))
+              && isCityAdmin(get(/databases/$(database)/documents/reports/$(reportId)).data.cityId)
+            )
+          );
+
+        allow create: if isValidId(reportId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && !exists(/databases/$(database)/documents/reports/$(reportId)/abuse_reports/$(userId))
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && isValidAbuseReport(incoming(), reportId, userId)
+          && existsAfter(/databases/$(database)/documents/moderation_queue/$(reportId));
+
+        allow update: if false;
+        allow delete: if isValidId(reportId)
+          && isValidId(userId)
+          && (
+            isSuperAdmin()
+            || (
+              exists(/databases/$(database)/documents/reports/$(reportId))
+              && isCityAdmin(get(/databases/$(database)/documents/reports/$(reportId)).data.cityId)
+            )
+          );
+      }
+    }
+
+    // Sponsors (Public read, 4-layer RBAC admin write, signed-in click tracking)
+    match /sponsors/{sponsorId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(sponsorId)
+        && canManageSponsorCreate(incoming())
+        && isValidSponsorCreate(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(sponsorId)
+        && isSignedIn()
+        && isValidSponsorUpdate(incoming())
+        && (!('createdAt' in incoming()) || incoming().createdAt == existing().createdAt)
+        && incoming().updatedAt == request.time
+        && (
+          canManageSponsorUpdate(existing(), incoming())
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['clicks', 'updatedAt'])
+            && 'clicks' in existing()
+            && incoming().clicks == existing().clicks + 1
+          )
+        );
+
+      allow delete: if isValidId(sponsorId) && canManageSponsorCreate(existing());
+    }
+
+    // Aggregated City Statistics (Single-doc read for StatsView; RBAC-scoped list for Admin consolidated analytics)
+    match /city_stats/{cityId} {
+      allow get: if isValidCitySlug(cityId);
+      allow list: if isSuperAdmin()
+        || (
+          isStateAdmin()
+          && ('stateUF' in resource.data)
+          && resource.data.stateUF in operatorData().stateUFs
+        )
+        || (
+          hasOperatorDoc()
+          && operatorData().role == 'regional_moderator'
+          && resource.data.cityId in operatorData().cityIds
+        );
+
+      allow create: if isValidCitySlug(cityId)
+        && isSignedIn()
+        && isValidCityStats(incoming(), cityId)
+        && (
+          isCityAdmin(cityId)
+          || (
+            !('archivedStats' in incoming())
+            && incoming().total == 1
+            && incoming().openCount == 1
+            && incoming().awaitingCount == 0
+            && incoming().resolvedCount == 0
+            && incoming().totalResolutionDays == 0
+          )
+        );
+
+      allow update: if isValidCitySlug(cityId)
+        && isSignedIn()
+        && isValidCityStats(incoming(), cityId)
+        && incoming().cityId == existing().cityId
+        && (
+          isCityAdmin(cityId)
+          || isValidCityStatsStep(existing(), incoming())
+        );
+
+      allow delete: if isValidCitySlug(cityId) && isCityAdmin(cityId);
+    }
+
+    // Aggregated State Executive Statistics (Max 27 docs; RBAC-scoped to Super Admin & State Admin of own UF)
+    match /state_stats/{uf} {
+      allow get: if uf.size() == 2
+        && uf.matches('^[A-Z]{2}$')
+        && (isSuperAdmin() || (isStateAdmin() && uf in operatorData().stateUFs));
+      allow list: if isSuperAdmin()
+        || (
+          isStateAdmin()
+          && ('uf' in resource.data)
+          && resource.data.uf in operatorData().stateUFs
+        );
+      allow create, update: if uf.size() == 2
+        && uf.matches('^[A-Z]{2}$')
+        && isSignedIn()
+        && isValidStateStats(incoming(), uf)
+        && (isSuperAdmin() || (isStateAdmin() && uf in operatorData().stateUFs));
+      allow delete: if uf.size() == 2 && uf.matches('^[A-Z]{2}$') && isSuperAdmin();
+    }
+
+    // Moderation Priority Queue (Aggregate flags without reporter PII; scoped RBAC list/manage)
+    match /moderation_queue/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn();
+      allow list: if isSuperAdmin()
+        || (
+          isStateAdmin()
+          && ('stateUF' in resource.data)
+          && resource.data.stateUF in operatorData().stateUFs
+        )
+        || (
+          hasOperatorDoc()
+          && operatorData().role == 'regional_moderator'
+          && resource.data.cityId in operatorData().cityIds
+        );
+
+      allow create: if isValidId(reportId)
+        && isSignedIn()
+        && isValidModerationQueueItem(incoming(), reportId)
+        && incoming().flagsCount == 1
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (!('targetType' in incoming()) || incoming().targetType == 'report')
+            && exists(/databases/$(database)/documents/reports/$(reportId))
+            && !exists(/databases/$(database)/documents/reports/$(reportId)/abuse_reports/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/reports/$(reportId)/abuse_reports/$(request.auth.uid))
+          )
+          ||
+          (
+            'targetType' in incoming()
+            && incoming().targetType == 'pet_post'
+            && exists(/databases/$(database)/documents/pet_posts/$(reportId))
+            && !exists(/databases/$(database)/documents/pet_posts/$(reportId)/abuse_reports/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/pet_posts/$(reportId)/abuse_reports/$(request.auth.uid))
+          )
+        );
+
+      allow update: if isValidId(reportId)
+        && isSignedIn()
+        && isValidModerationQueueItem(incoming(), reportId)
+        && incoming().reportId == existing().reportId
+        && incoming().cityId == existing().cityId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isCityAdmin(existing().cityId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stateUF', 'updatedAt'])
+          )
+          ||
+          (
+            incoming().status == 'pending'
+            && incoming().flagsCount == existing().flagsCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'flagsCount', 'lastReason', 'lastDetails', 'status', 'stateUF', 'targetType', 'updatedAt'
+            ])
+            && (
+              (
+                (!('targetType' in existing()) || existing().targetType == 'report')
+                && !exists(/databases/$(database)/documents/reports/$(reportId)/abuse_reports/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/reports/$(reportId)/abuse_reports/$(request.auth.uid))
+              )
+              ||
+              (
+                'targetType' in existing()
+                && existing().targetType == 'pet_post'
+                && !exists(/databases/$(database)/documents/pet_posts/$(reportId)/abuse_reports/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/pet_posts/$(reportId)/abuse_reports/$(request.auth.uid))
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(reportId) && (
+        isCityAdmin(existing().cityId)
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/reports/$(reportId))
+          && get(/databases/$(database)/documents/reports/$(reportId)).data.authorId == request.auth.uid
+          && !existsAfter(/databases/$(database)/documents/reports/$(reportId))
+        )
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/pet_posts/$(reportId))
+          && get(/databases/$(database)/documents/pet_posts/$(reportId)).data.authorId == request.auth.uid
+          && !existsAfter(/databases/$(database)/documents/pet_posts/$(reportId))
+        )
+      );
+    }
+
+    // Admin Team Operators (RBAC: Super Admin full control; State Admin manages regional_moderators in own UFs when teamManagementMode == 'free')
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (
+        isOwner(uid)
+        || isSuperAdmin()
+        || (
+          isStateAdmin()
+          && resource.data.role == 'regional_moderator'
+          && ('stateUF' in resource.data)
+          && resource.data.stateUF in operatorData().stateUFs
+        )
+      );
+      allow list: if isSuperAdmin()
+        || (
+          isStateAdmin()
+          && resource.data.role == 'regional_moderator'
+          && ('stateUF' in resource.data)
+          && resource.data.stateUF in operatorData().stateUFs
+        );
+
+      allow create: if isValidId(uid)
+        && isValidAdminOperator(incoming(), uid)
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            isStateAdminWithFreeTeamMode()
+            && incoming().role == 'regional_moderator'
+            && ('stateUF' in incoming())
+            && incoming().stateUF in operatorData().stateUFs
+            && stateUfFromCitySlug(incoming().cityIds[0]) == incoming().stateUF
+          )
+        );
+
+      allow update: if isValidId(uid)
+        && isValidAdminOperator(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isSuperAdmin()
+            && (!isProtectedBootstrapDoc(uid, existing()) || isBootstrapSuperAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'cityIds', 'stateUFs', 'stateUF', 'teamManagementMode',
+              'displayName', 'email', 'updatedAt'
+            ])
+          )
+          || (
+            isStateAdminWithFreeTeamMode()
+            && !isProtectedBootstrapDoc(uid, existing())
+            && existing().role == 'regional_moderator'
+            && incoming().role == 'regional_moderator'
+            && ('stateUF' in existing())
+            && existing().stateUF in operatorData().stateUFs
+            && ('stateUF' in incoming())
+            && incoming().stateUF in operatorData().stateUFs
+            && stateUfFromCitySlug(incoming().cityIds[0]) == incoming().stateUF
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'cityIds', 'stateUFs', 'stateUF', 'displayName', 'email', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(uid)
+        && uid != request.auth.uid
+        && !isProtectedBootstrapDoc(uid, existing())
+        && (
+          isSuperAdmin()
+          || (
+            isStateAdminWithFreeTeamMode()
+            && existing().role == 'regional_moderator'
+            && ('stateUF' in existing())
+            && existing().stateUF in operatorData().stateUFs
+          )
+        );
+    }
+
+    // Admin Team Approval Queue (State Admins with approval_required submit requests for Super Admin review)
+    match /admin_requests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isSuperAdmin()
+        || (isStateAdmin() && resource.data.requestedByUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin()
+        || (isStateAdmin() && resource.data.requestedByUid == request.auth.uid);
+
+      allow create: if isValidId(requestId)
+        && isStateAdmin()
+        && isValidAdminRequest(incoming())
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().stateUF in operatorData().stateUFs
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !('reviewedByUid' in incoming())
+        && !('reviewedByName' in incoming())
+        && !('reviewedAt' in incoming());
+
+      allow update: if isValidId(requestId)
+        && isSuperAdmin()
+        && isValidAdminRequest(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().actionType == existing().actionType
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().stateUF == existing().stateUF
+        && incoming().targetUid == existing().targetUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().reviewedByUid == request.auth.uid
+        && incoming().reviewedAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedByUid', 'reviewedByName', 'reviewNote', 'reviewedAt', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(requestId) && (
+        isSuperAdmin()
+        || (isStateAdmin() && existing().requestedByUid == request.auth.uid && existing().status == 'pending')
+      );
+    }
+
+    // Immutable Administrative Audit Trail
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && (
+        isSuperAdmin()
+        || (isStateAdmin() && ('stateUF' in resource.data) && resource.data.stateUF in operatorData().stateUFs)
+        || (hasOperatorDoc() && operatorData().role == 'regional_moderator' && resource.data.cityId in operatorData().cityIds)
+      );
+      allow list: if isSuperAdmin()
+        || (
+          isStateAdmin()
+          && ('stateUF' in resource.data)
+          && resource.data.stateUF in operatorData().stateUFs
+        )
+        || (
+          hasOperatorDoc()
+          && operatorData().role == 'regional_moderator'
+          && resource.data.cityId in operatorData().cityIds
+        );
+
+      allow create: if isValidId(logId)
+        && isAnyOperator()
+        && isValidAuditLog(incoming())
+        && (
+          isSuperAdmin()
+          || (isStateAdmin() && ('stateUF' in incoming()) && incoming().stateUF in operatorData().stateUFs)
+          || isRegionalModeratorForCity(incoming().cityId)
+        );
+
+      allow update, delete: if false;
+    }
+
+    // Launch Beta Feedback & Bug Reports (Authenticated submit; Super Admin-only read/manage; owner can delete via LGPD)
+    match /app_feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidId(feedbackId)
+        && isSignedIn()
+        && isValidBetaFeedback(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(feedbackId)
+        && isSuperAdmin()
+        && isValidBetaFeedback(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(feedbackId) && (
+        isSuperAdmin()
+        || (isSignedIn() && existing().authorId == request.auth.uid)
+      );
+    }
+
+    // Causa Animal (Adoção Responsável e Sinalização de Abandono/Resgate - isolada de /reports)
+    match /pet_posts/{postId} {
+      allow get: if isValidId(postId);
+      allow list: if true;
+
+      allow create: if isValidId(postId)
+        && isSignedIn()
+        && isValidPetPost(incoming())
+        && isValidOfficialAuthorClaim(incoming())
+        && 'photoUrl' in incoming()
+        && incoming().authorId == request.auth.uid
+        && (incoming().postType == 'adoption' ? incoming().status == 'available' : incoming().status == 'needs_help')
+        && incoming().commentsCount == 0
+        && incoming().interestCount == 0
+        && (!('supportCount' in incoming()) || incoming().supportCount == 0)
+        && (!('shareCount' in incoming()) || incoming().shareCount == 0)
+        && !('lastCommentId' in incoming())
+        && !('closedAt' in incoming())
+        && !('mediaArchivedAt' in incoming())
+        && !('retentionArchived' in incoming())
+        && !('authorTier' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAnyOperator()
+          || (
+            existsAfter(/databases/$(database)/documents/users_private/$(request.auth.uid)/rate_limits/pets)
+            && getAfter(/databases/$(database)/documents/users_private/$(request.auth.uid)/rate_limits/pets).data.lastActionAt == request.time
+          )
+        );
+
+      allow update: if isValidId(postId)
+        && isSignedIn()
+        && (
+          isValidPetPostAuthorIdentitySync(incoming(), existing())
+          || (
+            isValidPetPost(incoming())
+            && incoming().postType == existing().postType
+            && incoming().cityId == existing().cityId
+            && incoming().authorId == existing().authorId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              (
+                existing().authorId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adoptionExpiresAt', 'closedAt', 'updatedAt'])
+                && (
+                  incoming().status in ['adopted', 'rescued']
+                    ? ('closedAt' in incoming() && (incoming().closedAt == request.time || (('closedAt' in existing()) && incoming().closedAt == existing().closedAt)))
+                    : !('closedAt' in incoming())
+                )
+              )
+              ||
+              (
+                isCityAdmin(existing().cityId)
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'closedAt', 'updatedAt'])
+                && (
+                  incoming().status in ['adopted', 'rescued']
+                    ? ('closedAt' in incoming() && (incoming().closedAt == request.time || (('closedAt' in existing()) && incoming().closedAt == existing().closedAt)))
+                    : !('closedAt' in incoming())
+                )
+              )
+              ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentId', 'updatedAt'])
+                && incoming().commentsCount == existing().commentsCount + 1
+                && 'lastCommentId' in incoming()
+                && isValidId(incoming().lastCommentId)
+                && !exists(/databases/$(database)/documents/pet_posts/$(postId)/comments/$(incoming().lastCommentId))
+                && existsAfter(/databases/$(database)/documents/pet_posts/$(postId)/comments/$(incoming().lastCommentId))
+              )
+              ||
+              (
+                existing().postType == 'adoption'
+                && existing().status == 'available'
+                && existing().authorId != request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['interestCount', 'updatedAt'])
+                && incoming().interestCount == existing().interestCount + 1
+                && !exists(/databases/$(database)/documents/pet_posts/$(postId)/interests/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/pet_posts/$(postId)/interests/$(request.auth.uid))
+              )
+              ||
+              (
+                existing().status in ['available', 'needs_help', 'in_care']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['supportCount', 'updatedAt'])
+                && (
+                  (
+                    incoming().supportCount == currentPetSupportCount(existing()) + 1
+                    && !exists(/databases/$(database)/documents/pet_posts/$(postId)/supports/$(request.auth.uid))
+                    && existsAfter(/databases/$(database)/documents/pet_posts/$(postId)/supports/$(request.auth.uid))
+                  )
+                  ||
+                  (
+                    currentPetSupportCount(existing()) > 0
+                    && incoming().supportCount == currentPetSupportCount(existing()) - 1
+                    && exists(/databases/$(database)/documents/pet_posts/$(postId)/supports/$(request.auth.uid))
+                    && !existsAfter(/databases/$(database)/documents/pet_posts/$(postId)/supports/$(request.auth.uid))
+                  )
+                )
+              )
+              ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['shareCount', 'updatedAt'])
+                && incoming().shareCount == currentPetShareCount(existing()) + 1
+              )
+              ||
+              (
+                existing().authorId == request.auth.uid
+                && existing().status in ['available', 'needs_help', 'in_care']
+                && incoming().cityName == existing().cityName
+                && incoming().cityState == existing().cityState
+                && incoming().status == existing().status
+                && incoming().commentsCount == existing().commentsCount
+                && incoming().interestCount == existing().interestCount
+                && currentPetSupportCount(incoming()) == currentPetSupportCount(existing())
+                && currentPetShareCount(incoming()) == currentPetShareCount(existing())
+                && incoming().editedAt == request.time
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'title', 'description', 'species', 'size', 'ageGroup', 'neighborhood',
+                  'photoUrl', 'vaccinated', 'neutered', 'situation', 'referencePoint',
+                  'lat', 'lng', 'editedAt', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(postId) && (
+        isCityAdmin(existing().cityId)
+        || (isSignedIn() && existing().authorId == request.auth.uid)
+      );
+
+      // Subcollection: Private Adoption Interests (Option B - strictly isolated to applicant & post author)
+      match /interests/{applicantUid} {
+        allow get: if isValidId(postId)
+          && isValidId(applicantUid)
+          && isSignedIn()
+          && (
+            request.auth.uid == applicantUid
+            || (
+              exists(/databases/$(database)/documents/pet_posts/$(postId))
+              && get(/databases/$(database)/documents/pet_posts/$(postId)).data.authorId == request.auth.uid
+            )
+          );
+
+        allow list: if isValidId(postId)
+          && isSignedIn()
+          && (
+            resource.data.applicantUid == request.auth.uid
+            || resource.data.postAuthorId == request.auth.uid
+          );
+
+        allow create: if isValidId(postId)
+          && isValidId(applicantUid)
+          && isSignedIn()
+          && isValidPetInterest(incoming(), postId, applicantUid)
+          && applicantUid == request.auth.uid
+          && incoming().status == 'pending'
+          && !('donorContact' in incoming())
+          && !('donorReply' in incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/pet_posts/$(postId))
+          && get(/databases/$(database)/documents/pet_posts/$(postId)).data.postType == 'adoption'
+          && get(/databases/$(database)/documents/pet_posts/$(postId)).data.status == 'available'
+          && get(/databases/$(database)/documents/pet_posts/$(postId)).data.authorId == incoming().postAuthorId
+          && get(/databases/$(database)/documents/pet_posts/$(postId)).data.authorId != request.auth.uid
+          && getAfter(/databases/$(database)/documents/pet_posts/$(postId)).data.interestCount
+             == get(/databases/$(database)/documents/pet_posts/$(postId)).data.interestCount + 1;
+
+        allow update: if isValidId(postId)
+          && isValidId(applicantUid)
+          && isSignedIn()
+          && isValidPetInterest(incoming(), postId, applicantUid)
+          && incoming().postId == existing().postId
+          && incoming().postAuthorId == existing().postAuthorId
+          && incoming().applicantUid == existing().applicantUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              existing().applicantUid == request.auth.uid
+              && existing().status == 'pending'
+              && incoming().status == 'withdrawn'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+            ||
+            (
+              existing().applicantUid == request.auth.uid
+              && existing().status == 'pending'
+              && incoming().status == 'pending'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'housingType', 'message', 'applicantContact', 'applicantName', 'applicantPhotoUrl', 'updatedAt'
+              ])
+            )
+            ||
+            (
+              exists(/databases/$(database)/documents/pet_posts/$(postId))
+              && get(/databases/$(database)/documents/pet_posts/$(postId)).data.authorId == request.auth.uid
+              && existing().status != 'withdrawn'
+              && incoming().status in ['accepted', 'declined']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'donorContact', 'donorReply', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(postId)
+          && isValidId(applicantUid)
+          && isSignedIn()
+          && (
+            request.auth.uid == applicantUid
+            || (
+              exists(/databases/$(database)/documents/pet_posts/$(postId))
+              && (
+                get(/databases/$(database)/documents/pet_posts/$(postId)).data.authorId == request.auth.uid
+                || isCityAdmin(get(/databases/$(database)/documents/pet_posts/$(postId)).data.cityId)
+              )
+              && !existsAfter(/databases/$(database)/documents/pet_posts/$(postId))
+            )
+          );
+      }
+
+      // Subcollection: Public Pet Comments (questions only)
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId);
+        allow list: if isValidId(postId);
+
+        allow create: if isValidId(postId)
+          && isValidId(commentId)
+          && isSignedIn()
+          && isValidPetComment(incoming(), postId)
+          && !('authorTier' in incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/pet_posts/$(postId))
+          && (
+            !('parentCommentId' in incoming())
+            || (
+              incoming().parentCommentId != commentId
+              && exists(/databases/$(database)/documents/pet_posts/$(postId)/comments/$(incoming().parentCommentId))
+            )
+          )
+          && isValidOfficialCommentClaim(incoming(), get(/databases/$(database)/documents/pet_posts/$(postId)).data.cityId)
+          && getAfter(/databases/$(database)/documents/pet_posts/$(postId)).data.commentsCount
+             == get(/databases/$(database)/documents/pet_posts/$(postId)).data.commentsCount + 1
+          && getAfter(/databases/$(database)/documents/pet_posts/$(postId)).data.lastCommentId == commentId
+          && (
+            isAnyOperator()
+            || (
+              existsAfter(/databases/$(database)/documents/users_private/$(request.auth.uid)/rate_limits/comments)
+              && getAfter(/databases/$(database)/documents/users_private/$(request.auth.uid)/rate_limits/comments).data.lastActionAt == request.time
+            )
+          );
+
+        allow update: if isValidId(postId)
+          && isValidId(commentId)
+          && isSignedIn()
+          && existing().authorId == request.auth.uid
+          && isValidPetComment(incoming(), postId)
+          && incoming().postId == existing().postId
+          && incoming().authorId == existing().authorId
+          && incoming().text == existing().text
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['authorName', 'authorPhotoUrl']);
+
+        allow delete: if isValidId(postId)
+          && isValidId(commentId)
+          && exists(/databases/$(database)/documents/pet_posts/$(postId))
+          && (
+            isCityAdmin(get(/databases/$(database)/documents/pet_posts/$(postId)).data.cityId)
+            || (isSignedIn() && get(/databases/$(database)/documents/pet_posts/$(postId)).data.authorId == request.auth.uid)
+          )
+          && !existsAfter(/databases/$(database)/documents/pet_posts/$(postId));
+      }
+
+      // Subcollection: Contextual Supports ("Apoiar" / "Reforçar" - 1 unique support per user)
+      match /supports/{userId} {
+        allow get: if isValidId(postId) && isValidId(userId) && isOwner(userId);
+        allow list: if isValidId(postId) && isSignedIn() && resource.data.uid == request.auth.uid;
+
+        allow create: if isValidId(postId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidPetSupportDoc(incoming(), postId, userId)
+          && exists(/databases/$(database)/documents/pet_posts/$(postId))
+          && get(/databases/$(database)/documents/pet_posts/$(postId)).data.status in ['available', 'needs_help', 'in_care']
+          && getAfter(/databases/$(database)/documents/pet_posts/$(postId)).data.supportCount
+             == currentPetSupportCount(get(/databases/$(database)/documents/pet_posts/$(postId)).data) + 1;
+
+        allow delete: if isValidId(postId)
+          && isValidId(userId)
+          && isSignedIn()
+          && exists(/databases/$(database)/documents/pet_posts/$(postId))
+          && (
+            (
+              isOwner(userId)
+              && currentPetSupportCount(get(/databases/$(database)/documents/pet_posts/$(postId)).data) > 0
+              && getAfter(/databases/$(database)/documents/pet_posts/$(postId)).data.supportCount
+                 == currentPetSupportCount(get(/databases/$(database)/documents/pet_posts/$(postId)).data) - 1
+            )
+            ||
+            (
+              (
+                get(/databases/$(database)/documents/pet_posts/$(postId)).data.authorId == request.auth.uid
+                || isCityAdmin(get(/databases/$(database)/documents/pet_posts/$(postId)).data.cityId)
+              )
+              && !existsAfter(/databases/$(database)/documents/pet_posts/$(postId))
+            )
+          );
+
+        allow update: if false;
+      }
+
+      // Subcollection: Pet Abuse Reports (1 unique flag per user)
+      match /abuse_reports/{userId} {
+        allow get: if isValidId(postId)
+          && isValidId(userId)
+          && (
+            isOwner(userId)
+            || isSuperAdmin()
+            || (
+              exists(/databases/$(database)/documents/pet_posts/$(postId))
+              && isCityAdmin(get(/databases/$(database)/documents/pet_posts/$(postId)).data.cityId)
+            )
+          );
+        allow list: if isValidId(postId)
+          && (
+            isSuperAdmin()
+            || (
+              exists(/databases/$(database)/documents/pet_posts/$(postId))
+              && isCityAdmin(get(/databases/$(database)/documents/pet_posts/$(postId)).data.cityId)
+            )
+          );
+
+        allow create: if isValidId(postId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && !exists(/databases/$(database)/documents/pet_posts/$(postId)/abuse_reports/$(userId))
+          && exists(/databases/$(database)/documents/pet_posts/$(postId))
+          && isValidAbuseReport(incoming(), postId, userId)
+          && existsAfter(/databases/$(database)/documents/moderation_queue/$(postId));
+
+        allow update: if false;
+        allow delete: if isValidId(postId)
+          && isValidId(userId)
+          && (
+            isSuperAdmin()
+            || (
+              exists(/databases/$(database)/documents/pet_posts/$(postId))
+              && isCityAdmin(get(/databases/$(database)/documents/pet_posts/$(postId)).data.cityId)
+            )
+          );
+      }
+    }
+
+    // Collection Group Query support for applicant's private adoption interests
+    match /{path=**}/interests/{applicantUid} {
+      allow list: if isSignedIn()
+        && (
+          resource.data.applicantUid == request.auth.uid
+          || resource.data.postAuthorId == request.auth.uid
+        );
+    }
+
+    // Aggregated Causa Animal City Statistics (server-managed via Cloud Functions; single-doc read in StatsView)
+    match /pet_city_stats/{cityId} {
+      allow get: if isValidCitySlug(cityId);
+      allow list: if isSuperAdmin()
+        || (
+          isStateAdmin()
+          && ('stateUF' in resource.data)
+          && resource.data.stateUF in operatorData().stateUFs
+        )
+        || (
+          hasOperatorDoc()
+          && operatorData().role == 'regional_moderator'
+          && resource.data.cityId in operatorData().cityIds
+        );
+      allow create, update, delete: if false;
+    }
+
+    // Verified Institutional Accounts (Prefeituras, ONGs, Especialistas)
+    match /verified_accounts/{uid} {
+      allow get: if isValidId(uid);
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid)
+        && isSuperAdmin()
+        && isValidVerifiedAccount(incoming(), uid)
+        && incoming().verifiedAt == request.time;
+      allow update: if isValidId(uid)
+        && isSuperAdmin()
+        && isValidVerifiedAccount(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().verifiedAt == existing().verifiedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'entityName', 'cityId', 'badgeLabel', 'validUntil']);
+      allow delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    // Institutional Verification Requests (Users request badge; Super Admin approves/rejects & purges doc photos)
+    match /verification_requests/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && isValidVerificationRequest(incoming(), uid)
+        && (!('email' in request.auth.token) || incoming().requesterEmail == request.auth.token.email)
+        && ('verificationCode' in incoming())
+        && ('documentPhotos' in incoming())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !('reviewedByUid' in incoming())
+        && !('reviewedByName' in incoming())
+        && !('reviewedAt' in incoming())
+        && !('reviewNote' in incoming());
+
+      allow update: if isValidId(uid)
+        && isValidVerificationRequest(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().requesterEmail == existing().requesterEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isSuperAdmin()
+            && incoming().status in ['approved', 'rejected']
+            && incoming().reviewedByUid == request.auth.uid
+            && incoming().reviewedAt == request.time
+            && !('documentPhotos' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'badgeLabel', 'documentPhotos', 'reviewedByUid', 'reviewedByName',
+              'reviewNote', 'reviewedAt', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isOwner(uid)
+            && existing().status == 'rejected'
+            && incoming().status == 'pending'
+            && ('verificationCode' in incoming())
+            && ('documentPhotos' in incoming())
+            && !('reviewedByUid' in incoming())
+            && !('reviewedByName' in incoming())
+            && !('reviewedAt' in incoming())
+            && !('reviewNote' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'type', 'entityName', 'badgeLabel', 'cityId', 'cityName', 'cityState',
+              'documentInfo', 'requestedValidUntil', 'verificationCode', 'documentPhotos', 'evidenceLink',
+              'justification', 'status', 'reviewedByUid', 'reviewedByName',
+              'reviewNote', 'reviewedAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(uid) && (isSuperAdmin() || isOwner(uid));
+    }
+
+    // Launch Manual Affiliates (Managed by Super Admin; code get allowed for signed-in users validating a code; atomic counters)
+    match /affiliates/{code} {
+      allow get: if isValidAffiliateCode(code) && isSignedIn();
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidAffiliateCode(code)
+        && isSuperAdmin()
+        && isValidAffiliateAccount(incoming(), code)
+        && incoming().referralsCount == 0
+        && incoming().qualifiedCount == 0
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidAffiliateCode(code)
+        && isSignedIn()
+        && isValidAffiliateAccount(incoming(), code)
+        && incoming().code == existing().code
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isSuperAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'affiliateUid', 'affiliateName', 'status', 'note', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            existing().status == 'active'
+            && incoming().status == 'active'
+            && existing().affiliateUid != request.auth.uid
+            && incoming().referralsCount == existing().referralsCount + 1
+            && !exists(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid)).data.affiliateCode == code
+            && incoming().diff(existing()).affectedKeys().hasOnly(['referralsCount', 'updatedAt'])
+          )
+          ||
+          (
+            incoming().status == existing().status
+            && incoming().qualifiedCount == existing().qualifiedCount + 1
+            && exists(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid))
+            && get(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid)).data.isQualified == false
+            && get(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid)).data.affiliateCode == code
+            && getAfter(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid)).data.isQualified == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['qualifiedCount', 'updatedAt'])
+          )
+          ||
+          (
+            existing().referralsCount > 0
+            && incoming().referralsCount == existing().referralsCount - 1
+            && exists(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid))
+            && get(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid)).data.affiliateCode == code
+            && !existsAfter(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid))
+            && (
+              get(/databases/$(database)/documents/affiliate_referrals/$(request.auth.uid)).data.isQualified
+                ? (
+                  existing().qualifiedCount > 0
+                  && incoming().qualifiedCount == existing().qualifiedCount - 1
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['referralsCount', 'qualifiedCount', 'updatedAt'])
+                )
+                : incoming().diff(existing()).affectedKeys().hasOnly(['referralsCount', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isValidAffiliateCode(code) && isSuperAdmin();
+    }
+
+    // Launch Affiliate Referrals (1 permanent attribution per user; atomic sync with affiliate counters)
+    match /affiliate_referrals/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && !exists(/databases/$(database)/documents/affiliate_referrals/$(uid))
+        && isValidAffiliateReferral(incoming(), uid)
+        && incoming().isQualified == false
+        && !('qualifiedAction' in incoming())
+        && !('qualifiedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/affiliates/$(incoming().affiliateCode))
+        && get(/databases/$(database)/documents/affiliates/$(incoming().affiliateCode)).data.status == 'active'
+        && get(/databases/$(database)/documents/affiliates/$(incoming().affiliateCode)).data.affiliateUid == incoming().affiliateUid
+        && get(/databases/$(database)/documents/affiliates/$(incoming().affiliateCode)).data.affiliateUid != request.auth.uid
+        && getAfter(/databases/$(database)/documents/affiliates/$(incoming().affiliateCode)).data.referralsCount
+           == get(/databases/$(database)/documents/affiliates/$(incoming().affiliateCode)).data.referralsCount + 1;
+
+      allow update: if isValidId(uid)
+        && isOwner(uid)
+        && isValidAffiliateReferral(incoming(), uid)
+        && existing().isQualified == false
+        && incoming().isQualified == true
+        && ('qualifiedAction' in incoming())
+        && incoming().uid == existing().uid
+        && incoming().userDisplayName == existing().userDisplayName
+        && incoming().affiliateCode == existing().affiliateCode
+        && incoming().affiliateUid == existing().affiliateUid
+        && incoming().source == existing().source
+        && incoming().createdAt == existing().createdAt
+        && incoming().qualifiedAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'isQualified', 'qualifiedAction', 'qualifiedAt', 'updatedAt'
+        ])
+        && exists(/databases/$(database)/documents/affiliates/$(existing().affiliateCode))
+        && getAfter(/databases/$(database)/documents/affiliates/$(existing().affiliateCode)).data.qualifiedCount
+           == get(/databases/$(database)/documents/affiliates/$(existing().affiliateCode)).data.qualifiedCount + 1;
+
+      allow delete: if isValidId(uid) && (isOwner(uid) || isSuperAdmin());
+    }
+
+    // Public Launch Configuration (Public single-doc read; Super Admin-only write)
+    match /app_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'launch';
+      allow list: if false;
+      allow create, update: if isValidId(configId)
+        && configId == 'launch'
+        && isSuperAdmin()
+        && isValidAppLaunchConfig(incoming());
+      allow delete: if false;
+    }
+
+    // Shared OSM Street Geometry Cache (Public doc get; Admin SDK writes only)
+    match /osm_street_cache/{cacheKey} {
+      allow get: if isValidId(cacheKey);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}

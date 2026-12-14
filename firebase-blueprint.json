@@ -1,0 +1,2380 @@
+{
+  "entities": {
+    "PublicUserProfile": {
+      "title": "PublicUserProfile",
+      "description": "Perfil público de um morador participante (sem informações pessoais sensíveis como e-mail).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 45000
+        },
+        "neighborhood": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "homeCityId": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "homeState": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "citizenBadge": {
+          "type": "object",
+          "description": "Emblema e pontuação de participação cívica calculados exclusivamente pelo backend.",
+          "properties": {
+            "tier": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "validPostsCount": { "type": "integer", "minimum": 0 },
+            "resolvedCount": { "type": "integer", "minimum": 0 },
+            "supportsGivenCount": { "type": "integer", "minimum": 0 },
+            "impactScore": { "type": "integer", "minimum": 0 },
+            "updatedAt": { "type": "string", "format": "date-time" }
+          },
+          "required": ["tier", "label", "validPostsCount", "resolvedCount", "supportsGivenCount", "impactScore", "updatedAt"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "PrivateUserInfo": {
+      "title": "PrivateUserInfo",
+      "description": "Informações pessoais privadas do usuário autenticado (e-mail, bairro normalizado e preferências de notificação).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "homeCityId": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "neighborhood": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "neighborhoodKey": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "notificationPrefs": {
+          "type": "object",
+          "description": "Preferências privadas de alerta in-app, push e som administrativo."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "CivicReport": {
+      "title": "CivicReport",
+      "description": "Registro colaborativo de problema urbano em uma cidade.",
+      "type": "object",
+      "properties": {
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "cityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "cityState": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Buraco no Asfalto",
+            "Sem Energia",
+            "Sem Água",
+            "Árvore Caída",
+            "Iluminação Pública",
+            "Lixo/Entulho",
+            "Alagamento",
+            "Alerta de Segurança"
+          ]
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["Baixa", "Média", "Alta/Risco"]
+        },
+        "urgencyReason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Em aberto", "Aguardando confirmação", "Resolvido"]
+        },
+        "address": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "neighborhood": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "geohash": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[0-9b-hjkmnp-z]+$"
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 320000
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorPhotoUrl": {
+          "type": "string",
+          "maxLength": 45000
+        },
+        "confirmations": {
+          "type": "number"
+        },
+        "commentsCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolutionNote": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "resolutionPhotoUrl": {
+          "type": "string",
+          "maxLength": 320000
+        },
+        "resolutionSubmittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolutionSubmittedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "resolutionSubmittedById": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "resolutionConfirmationsCount": {
+          "type": "number"
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "outageCoverage": {
+          "type": "string",
+          "enum": ["full_street", "partial_street", "few_houses"]
+        },
+        "affectedStreets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 160
+          }
+        },
+        "affectedCoords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "affectedStreetsCount": {
+          "type": "number"
+        },
+        "lastStreetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastCommentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mediaArchivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "retentionArchived": {
+          "type": "boolean"
+        },
+        "authorIsOfficial": { "type": "boolean" },
+        "authorOfficialRole": { "type": "string", "maxLength": 80 },
+        "authorBadgeType": { "type": "string", "enum": ["municipal", "ngo", "expert", "mandate"] },
+        "authorTier": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "editedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cityId",
+        "cityName",
+        "cityState",
+        "title",
+        "description",
+        "category",
+        "urgency",
+        "status",
+        "address",
+        "neighborhood",
+        "lat",
+        "lng",
+        "authorId",
+        "authorName",
+        "confirmations",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReportConfirmation": {
+      "title": "ReportConfirmation",
+      "description": "Registro único de apoio ('Também me afeta') de um usuário autenticado em um relato.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "reportId", "createdAt"]
+    },
+    "ResolutionConfirmation": {
+      "title": "ResolutionConfirmation",
+      "description": "Confirmação comunitária de que o problema foi resolvido.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "reportId", "createdAt"]
+    },
+    "ReportComment": {
+      "title": "ReportComment",
+      "description": "Comentário ou atualização da comunidade em um relato.",
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorPhotoUrl": {
+          "type": "string",
+          "maxLength": 45000
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "isOfficial": { "type": "boolean" },
+        "officialRole": { "type": "string", "maxLength": 80 },
+        "badgeType": { "type": "string", "enum": ["municipal", "ngo", "expert", "mandate"] },
+        "authorTier": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "parentCommentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToAuthorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToAuthorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reportId", "authorId", "authorName", "text", "createdAt"]
+    },
+    "AffectedStreet": {
+      "title": "AffectedStreet",
+      "description": "Rua e coordenada vinculadas a um alerta escalável de queda de energia.",
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "streetKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "neighborhoodKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "coverageScope": {
+          "type": "string",
+          "enum": ["full_street", "partial_street", "few_houses"]
+        },
+        "reportsCount": {
+          "type": "number"
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "osmWayIds": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "osmResolvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "geometrySegments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 40
+                }
+              }
+            }
+          }
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reportId", "address", "streetKey", "authorId", "createdAt"]
+    },
+    "OsmStreetCache": {
+      "title": "OsmStreetCache",
+      "description": "Cache geográfico compartilhado de polilinhas simplificadas de vias resolvidas no OpenStreetMap.",
+      "type": "object",
+      "properties": {
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "neighborhoodKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "streetKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "osmWayIds": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 40
+                }
+              }
+            }
+          }
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["cityId", "neighborhoodKey", "streetKey", "osmWayIds", "segments", "resolvedAt", "expiresAt"]
+    },
+    "StreetParticipant": {
+      "title": "StreetParticipant",
+      "description": "Registro único por usuário em cada rua afetada para impedir inflação repetida de contagem.",
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "streetKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coverageScope": {
+          "type": "string",
+          "enum": ["full_street", "partial_street", "few_houses"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reportId", "streetKey", "uid", "coverageScope", "createdAt", "updatedAt"]
+    },
+    "Sponsor": {
+      "title": "Sponsor",
+      "description": "Anúncio de anunciante geográfico (bairro, cidade, estado ou nacional) gerenciado pelo administrador.",
+      "type": "object",
+      "properties": {
+        "cityId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "cityState": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "scopeType": {
+          "type": "string",
+          "enum": ["neighborhood", "city", "state", "national"]
+        },
+        "targetNeighborhoods": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "neighborhoodKeys": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "targetStateUFs": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Z]{2}$" }
+        },
+        "targetCategories": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 60 }
+        },
+        "boostTier": {
+          "type": "string",
+          "enum": ["local_standard", "city_boost", "state_boost", "national_boost"]
+        },
+        "priorityWeight": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "scheduled", "expired"]
+        },
+        "startsAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "endsAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "showCountdown": {
+          "type": "boolean",
+          "description": "Exibe cronômetro regressivo ao vivo no card público para ofertas e promoções."
+        },
+        "isOfficialSponsor": {
+          "type": "boolean",
+          "description": "Define exibição na área especial de Patrocinador Oficial acima do feed e nas estatísticas da cidade."
+        },
+        "businessName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "segment": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "neighborhood": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "offerText": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "contactLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 320000
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 320000
+        },
+        "actionUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "whatsappUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "websiteUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "socialUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "impressions": {
+          "type": "number"
+        },
+        "clicks": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cityId",
+        "businessName",
+        "segment",
+        "neighborhood",
+        "message",
+        "contactLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CityStatsDoc": {
+      "title": "CityStatsDoc",
+      "description": "Estatísticas pré-agregadas por cidade para leitura única no painel público.",
+      "type": "object",
+      "properties": {
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "stateUF": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 6
+        },
+        "cityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "total": { "type": "number" },
+        "openCount": { "type": "number" },
+        "awaitingCount": { "type": "number" },
+        "resolvedCount": { "type": "number" },
+        "totalResolutionDays": { "type": "number" },
+        "topNeighborhoodName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "topNeighborhoodCount": { "type": "number" },
+        "categoryTotalCounts": { "type": "object" },
+        "categoryOpenCounts": { "type": "object" },
+        "categoryResolvedCounts": { "type": "object" },
+        "categoryResolutionDays": { "type": "object" },
+        "resolutionBuckets": { "type": "object" },
+        "neighborhoodCounts": { "type": "object" },
+        "archivedStats": {
+          "type": "object",
+          "description": "Parcela imutável de métricas históricas preservadas após expurgo por retenção."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cityId",
+        "total",
+        "openCount",
+        "awaitingCount",
+        "resolvedCount",
+        "totalResolutionDays",
+        "updatedAt"
+      ]
+    },
+    "StateStatsDoc": {
+      "title": "StateStatsDoc",
+      "description": "Estatísticas executivas consolidadas por Estado (UF) com SLA e métricas por categoria.",
+      "type": "object",
+      "properties": {
+        "uf": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "stateName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "activeCitiesCount": { "type": "number" },
+        "total": { "type": "number" },
+        "openCount": { "type": "number" },
+        "awaitingCount": { "type": "number" },
+        "resolvedCount": { "type": "number" },
+        "totalResolutionDays": { "type": "number" },
+        "resolutionBuckets": { "type": "object" },
+        "categoryTotalCounts": { "type": "object" },
+        "categoryOpenCounts": { "type": "object" },
+        "categoryResolvedCounts": { "type": "object" },
+        "categoryResolutionDays": { "type": "object" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uf",
+        "stateName",
+        "activeCitiesCount",
+        "total",
+        "openCount",
+        "awaitingCount",
+        "resolvedCount",
+        "totalResolutionDays",
+        "updatedAt"
+      ]
+    },
+    "RateLimitDoc": {
+      "title": "RateLimitDoc",
+      "description": "Controle de frequência por usuário (cooldown, cota por hora e por dia) para prevenir flood.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bucket": {
+          "type": "string",
+          "enum": ["reports", "comments", "pets"]
+        },
+        "lastActionAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "windowStartedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "windowCount": { "type": "number" },
+        "dayStartedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "dayCount": { "type": "number" }
+      },
+      "required": [
+        "uid",
+        "bucket",
+        "lastActionAt",
+        "windowStartedAt",
+        "windowCount",
+        "dayStartedAt",
+        "dayCount"
+      ]
+    },
+    "AbuseReport": {
+      "title": "AbuseReport",
+      "description": "Denúncia única por usuário sinalizando abuso, spam ou risco de privacidade em uma ocorrência.",
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "Spam ou propaganda",
+            "Venda ou golpe",
+            "Conteúdo ofensivo",
+            "Informação falsa",
+            "Privacidade (rosto/placa)",
+            "Outro"
+          ]
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reportId", "reporterId", "reporterName", "reason", "createdAt"]
+    },
+    "ModerationQueueItem": {
+      "title": "ModerationQueueItem",
+      "description": "Fila prioritária de ocorrências sinalizadas pela comunidade para revisão do administrador.",
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["report", "pet_post"]
+        },
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "stateUF": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 6
+        },
+        "reportTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "reportCategory": {
+          "type": "string",
+          "enum": [
+            "Buraco no Asfalto",
+            "Sem Energia",
+            "Sem Água",
+            "Árvore Caída",
+            "Iluminação Pública",
+            "Lixo/Entulho",
+            "Alagamento",
+            "Alerta de Segurança",
+            "Causa Animal"
+          ]
+        },
+        "reportNeighborhood": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "flagsCount": { "type": "number" },
+        "lastReason": {
+          "type": "string",
+          "enum": [
+            "Spam ou propaganda",
+            "Venda ou golpe",
+            "Conteúdo ofensivo",
+            "Informação falsa",
+            "Privacidade (rosto/placa)",
+            "Outro"
+          ]
+        },
+        "lastDetails": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "dismissed", "resolved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reportId",
+        "cityId",
+        "reportTitle",
+        "reportCategory",
+        "reportNeighborhood",
+        "flagsCount",
+        "lastReason",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VerifiedAccount": {
+      "title": "VerifiedAccount",
+      "description": "Registro de conta verificada institucional (Prefeitura, ONG, Especialista ou Mandato Eletivo com validade).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["municipal", "ngo", "expert", "mandate"]
+        },
+        "entityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "badgeLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "validUntil": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de encerramento automático do selo (obrigatória para mandatos eletivos)."
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "type", "entityName", "cityId", "badgeLabel", "verifiedAt"]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Solicitação de verificação institucional (Prefeitura, ONG, Especialista ou Mandato Eletivo) enviada pelo usuário para análise do Super Admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["municipal", "ngo", "expert", "mandate"]
+        },
+        "entityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "badgeLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "cityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "cityState": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "documentInfo": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "requestedValidUntil": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "verificationCode": {
+          "type": "string",
+          "minLength": 9,
+          "maxLength": 9,
+          "pattern": "^OLHO-[0-9]{4}$"
+        },
+        "documentPhotos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 320000
+          }
+        },
+        "evidenceLink": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "reviewedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reviewedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "requesterEmail",
+        "requesterName",
+        "type",
+        "entityName",
+        "badgeLabel",
+        "cityId",
+        "cityName",
+        "cityState",
+        "documentInfo",
+        "justification",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminOperator": {
+      "title": "AdminOperator",
+      "description": "Operador administrativo com papel RBAC (Super Admin, Admin Estadual ou Moderador Regional) e escopo geográfico.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "state_admin", "regional_moderator"]
+        },
+        "cityIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100,
+            "pattern": "^[a-z0-9\\-]+$"
+          }
+        },
+        "stateUFs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          }
+        },
+        "stateUF": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 6
+        },
+        "teamManagementMode": {
+          "type": "string",
+          "enum": ["free", "approval_required"]
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "cityIds",
+        "addedBy",
+        "addedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminOperatorRequest": {
+      "title": "AdminOperatorRequest",
+      "description": "Solicitação de adição, edição ou remoção de Admin Local enviada por Admin Estadual aguardando aprovação do Dono.",
+      "type": "object",
+      "properties": {
+        "actionType": {
+          "type": "string",
+          "enum": ["add_local", "update_local", "remove_local"]
+        },
+        "requestedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requestedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "requestedByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "stateUF": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "targetUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "targetDisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "targetCityIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100,
+            "pattern": "^[a-z0-9\\-]+$"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "reviewedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reviewedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "actionType",
+        "requestedByUid",
+        "requestedByName",
+        "requestedByEmail",
+        "stateUF",
+        "targetUid",
+        "targetEmail",
+        "targetDisplayName",
+        "targetCityIds",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Registro imutável de auditoria para ações administrativas e de moderação.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "report_status_updated",
+            "report_urgency_updated",
+            "report_deleted",
+            "moderation_dismissed",
+            "sponsor_created",
+            "sponsor_updated",
+            "sponsor_deleted",
+            "city_stats_rebuilt",
+            "admin_added",
+            "admin_updated",
+            "admin_removed",
+            "admin_request_created",
+            "admin_request_approved",
+            "admin_request_rejected",
+            "pet_post_deleted",
+            "pet_moderation_dismissed",
+            "verified_account_granted",
+            "verified_account_updated",
+            "verified_account_revoked",
+            "verification_request_rejected",
+            "affiliate_created",
+            "affiliate_updated",
+            "affiliate_deleted"
+          ]
+        },
+        "actorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["super_admin", "state_admin", "regional_moderator"]
+        },
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "stateUF": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 6
+        },
+        "targetType": {
+          "type": "string",
+          "enum": [
+            "report",
+            "pet_post",
+            "moderation",
+            "sponsor",
+            "city_stats",
+            "admin",
+            "admin_request",
+            "verified_account",
+            "verification_request",
+            "affiliate"
+          ]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "action",
+        "actorId",
+        "actorName",
+        "actorEmail",
+        "actorRole",
+        "cityId",
+        "targetType",
+        "targetId",
+        "summary",
+        "createdAt"
+      ]
+    },
+    "BetaFeedback": {
+      "title": "BetaFeedback",
+      "description": "Avaliação, relato de erro e sugestão de melhoria enviados por testadores durante o lançamento.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["bug", "suggestion", "praise"]
+        },
+        "rating": {
+          "type": "number"
+        },
+        "wouldRecommend": {
+          "type": "string",
+          "enum": ["yes", "maybe", "no"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 800
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "cityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "activeTab": {
+          "type": "string",
+          "enum": ["feed", "map", "pets", "resolved", "stats"]
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["mobile", "desktop"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "reviewed", "resolved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "type",
+        "rating",
+        "wouldRecommend",
+        "message",
+        "authorId",
+        "authorName",
+        "cityId",
+        "cityName",
+        "activeTab",
+        "deviceType",
+        "status",
+      "createdAt",
+      "updatedAt"
+      ]
+    },
+    "FcmTokenEntry": {
+      "title": "FcmTokenEntry",
+      "description": "Token de dispositivo registrado para entrega de notificações Web Push (FCM).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "token": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["android", "ios", "desktop", "web"]
+        },
+        "userAgent": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "token", "platform", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Notificação privada entregue ao usuário na central de alertas e/ou via push.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "report_support",
+            "report_comment",
+            "outage_joined",
+            "neighborhood_report",
+            "report_resolution",
+            "feedback_status",
+            "admin_moderation",
+            "admin_feedback",
+            "admin_urgent_report",
+            "admin_team_request",
+            "admin_team_request_result",
+            "pet_interest_received",
+            "pet_interest_decision"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "cityId": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "reportId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "petPostId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "feedbackId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetArea": {
+          "type": "string",
+          "enum": ["report", "pet_post", "feedback", "admin_moderation", "admin_feedback", "admin_team"]
+        },
+        "isRead": { "type": "boolean" },
+        "isAdminAlert": { "type": "boolean" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "type", "title", "body", "isRead", "createdAt"]
+    },
+    "PetPost": {
+      "title": "PetPost",
+      "description": "Publicação comunitária de Causa Animal (Adoção Responsável ou Sinalização de Abandono/Resgate).",
+      "type": "object",
+      "properties": {
+        "postType": {
+          "type": "string",
+          "enum": ["adoption", "rescue"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "adopted", "needs_help", "in_care", "rescued"]
+        },
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "cityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "cityState": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4
+        },
+        "neighborhood": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "species": {
+          "type": "string",
+          "enum": ["dog", "cat", "other"]
+        },
+        "size": {
+          "type": "string",
+          "enum": ["small", "medium", "large"]
+        },
+        "ageGroup": {
+          "type": "string",
+          "enum": ["puppy", "adult", "senior"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "photoUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320000
+        },
+        "vaccinated": { "type": "boolean" },
+        "neutered": { "type": "boolean" },
+        "adoptionExpiresAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40
+        },
+        "situation": {
+          "type": "string",
+          "enum": ["abandoned", "injured", "lost"]
+        },
+        "referencePoint": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorPhotoUrl": {
+          "type": "string",
+          "maxLength": 45000
+        },
+        "authorIsOfficial": { "type": "boolean" },
+        "authorOfficialRole": { "type": "string", "maxLength": 80 },
+        "authorBadgeType": { "type": "string", "enum": ["municipal", "ngo", "expert", "mandate"] },
+        "authorTier": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "commentsCount": { "type": "number" },
+        "interestCount": { "type": "number" },
+        "supportCount": { "type": "number" },
+        "shareCount": { "type": "number" },
+        "lastCommentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "closedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "mediaArchivedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "retentionArchived": { "type": "boolean" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "editedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "postType",
+        "status",
+        "cityId",
+        "cityName",
+        "cityState",
+        "neighborhood",
+        "species",
+        "size",
+        "ageGroup",
+        "title",
+        "description",
+        "authorId",
+        "authorName",
+        "commentsCount",
+        "interestCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PetInterest": {
+      "title": "PetInterest",
+      "description": "Manifestação de interesse privada para adoção responsável com isolamento estrito entre interessado e responsável.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "postAuthorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "postTitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "postCityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "postPhotoUrl": {
+          "type": "string",
+          "maxLength": 320000
+        },
+        "applicantUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "applicantName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "applicantPhotoUrl": {
+          "type": "string",
+          "maxLength": 45000
+        },
+        "housingType": {
+          "type": "string",
+          "enum": ["house_yard", "screened_apartment", "farm", "other"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 500
+        },
+        "applicantContact": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined", "withdrawn"]
+        },
+        "donorContact": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "donorReply": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "postId",
+        "postAuthorId",
+        "applicantUid",
+        "applicantName",
+        "housingType",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PetComment": {
+      "title": "PetComment",
+      "description": "Comentário público para dúvidas sobre a publicação na área de Causa Animal.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorPhotoUrl": {
+          "type": "string",
+          "maxLength": 45000
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "isOfficial": { "type": "boolean" },
+        "officialRole": { "type": "string", "maxLength": 80 },
+        "badgeType": { "type": "string", "enum": ["municipal", "ngo", "expert", "mandate"] },
+        "authorTier": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "parentCommentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToAuthorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToAuthorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["postId", "authorId", "authorName", "text", "createdAt"]
+    },
+    "PetSupport": {
+      "title": "PetSupport",
+      "description": "Registro único por usuário de apoio à divulgação (adoção) ou reforço de alerta (resgate) na Causa Animal.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "postId", "createdAt"]
+    },
+    "PetCityStatsDoc": {
+      "title": "PetCityStatsDoc",
+      "description": "Indicadores agregados da Causa Animal por município (adoções, resgates, tempos médios e histórico arquivado).",
+      "type": "object",
+      "properties": {
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "stateUF": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 6
+        },
+        "totalPosts": { "type": "number" },
+        "adoptionTotal": { "type": "number" },
+        "adoptionAvailable": { "type": "number" },
+        "adoptionCompleted": { "type": "number" },
+        "totalAdoptionDays": { "type": "number" },
+        "rescueTotal": { "type": "number" },
+        "rescueActive": { "type": "number" },
+        "rescueCompleted": { "type": "number" },
+        "totalRescueDays": { "type": "number" },
+        "topRescueNeighborhoodName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "topRescueNeighborhoodCount": { "type": "number" },
+        "rescueNeighborhoodCounts": {
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        },
+        "archivedPetStats": {
+          "type": "object",
+          "properties": {
+            "totalPosts": { "type": "number" },
+            "adoptionTotal": { "type": "number" },
+            "adoptionCompleted": { "type": "number" },
+            "totalAdoptionDays": { "type": "number" },
+            "rescueTotal": { "type": "number" },
+            "rescueCompleted": { "type": "number" },
+            "totalRescueDays": { "type": "number" },
+            "rescueNeighborhoodCounts": {
+              "type": "object",
+              "additionalProperties": { "type": "number" }
+            },
+            "lastArchivedAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cityId",
+        "totalPosts",
+        "adoptionTotal",
+        "adoptionAvailable",
+        "adoptionCompleted",
+        "totalAdoptionDays",
+        "rescueTotal",
+        "rescueActive",
+        "rescueCompleted",
+        "totalRescueDays",
+        "updatedAt"
+      ]
+    },
+    "AffiliateAccount": {
+      "title": "AffiliateAccount",
+      "description": "Código de filiado manual criado pelo Super Admin para campanha de lançamento com contagem de cadastros e indicações qualificadas.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "affiliateUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "affiliateName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "referralsCount": { "type": "number" },
+        "qualifiedCount": { "type": "number" },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "affiliateUid",
+        "affiliateName",
+        "status",
+        "referralsCount",
+        "qualifiedCount",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AffiliateReferral": {
+      "title": "AffiliateReferral",
+      "description": "Vínculo único e imutável de um novo usuário cadastrado a um código de filiado.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userDisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "affiliateCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "affiliateUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cityId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["link", "manual"]
+        },
+        "isQualified": { "type": "boolean" },
+        "qualifiedAction": {
+          "type": "string",
+          "enum": ["report_created", "report_confirmed", "comment_added", "pet_created", "pet_supported"]
+        },
+        "qualifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "userDisplayName",
+        "affiliateCode",
+        "affiliateUid",
+        "source",
+        "isQualified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppLaunchConfig": {
+      "title": "AppLaunchConfig",
+      "description": "Configuração pública global para exibir ou ocultar o aviso inicial de testes de lançamento mantendo os botões de feedback ativos.",
+      "type": "object",
+      "properties": {
+        "showLaunchTestBanner": {
+          "type": "boolean",
+          "description": "Define se o banner inicial de versão em testes aparece na tela principal."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["showLaunchTestBanner", "updatedBy", "updatedByName", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUserProfile" },
+      "description": "Perfis públicos dos moradores participantes."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUserInfo" },
+      "description": "Dados privados do usuário (e-mail, bairro e preferências de notificação) isolados para acesso exclusivo do próprio dono."
+    },
+    "/users_private/{userId}/confirmations/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportConfirmation" },
+      "description": "Índice privado de ocorrências confirmadas pelo usuário para consulta rápida sem índices compostos."
+    },
+    "/users_private/{userId}/pet_supports/{postId}": {
+      "schema": { "$ref": "#/entities/PetSupport" },
+      "description": "Índice privado de publicações pet apoiadas/reforçadas pelo usuário para consulta rápida sem índices compostos."
+    },
+    "/users_private/{userId}/rate_limits/{bucket}": {
+      "schema": { "$ref": "#/entities/RateLimitDoc" },
+      "description": "Controle atômico de rate limiting (cooldown, janela horária e diária) por usuário."
+    },
+    "/users_private/{userId}/fcm_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/FcmTokenEntry" },
+      "description": "Tokens de dispositivos registrados pelo usuário para Web Push (FCM)."
+    },
+    "/users_private/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Central privada de notificações in-app e histórico de alertas do usuário."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/CivicReport" },
+      "description": "Ocorrências urbanas públicas filtradas por cidade."
+    },
+    "/reports/{reportId}/confirmations/{userId}": {
+      "schema": { "$ref": "#/entities/ReportConfirmation" },
+      "description": "Voto único por usuário em cada ocorrência."
+    },
+    "/reports/{reportId}/resolution_confirmations/{userId}": {
+      "schema": { "$ref": "#/entities/ResolutionConfirmation" },
+      "description": "Confirmação comunitária única por usuário na validação de solução."
+    },
+    "/reports/{reportId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ReportComment" },
+      "description": "Comentários da comunidade vinculados à ocorrência."
+    },
+    "/reports/{reportId}/affected_streets/{streetId}": {
+      "schema": { "$ref": "#/entities/AffectedStreet" },
+      "description": "Ruas e coordenadas escaláveis afetadas por falta de energia ou falta de água ativa."
+    },
+    "/reports/{reportId}/street_participants/{participantId}": {
+      "schema": { "$ref": "#/entities/StreetParticipant" },
+      "description": "Vínculo único por usuário em cada rua afetada (participantId = streetId__uid) para anti-inflação atômica."
+    },
+    "/reports/{reportId}/abuse_reports/{userId}": {
+      "schema": { "$ref": "#/entities/AbuseReport" },
+      "description": "Registro único por usuário de denúncia de abuso/spam em uma ocorrência."
+    },
+    "/sponsors/{sponsorId}": {
+      "schema": { "$ref": "#/entities/Sponsor" },
+      "description": "Anúncios comerciais locais cadastrados pelo administrador."
+    },
+    "/city_stats/{cityId}": {
+      "schema": { "$ref": "#/entities/CityStatsDoc" },
+      "description": "Totalizadores pré-calculados por cidade para leitura única no StatsView."
+    },
+    "/state_stats/{uf}": {
+      "schema": { "$ref": "#/entities/StateStatsDoc" },
+      "description": "Totalizadores executivos agregados por Estado (UF) para painel comparativo e SLA."
+    },
+    "/moderation_queue/{reportId}": {
+      "schema": { "$ref": "#/entities/ModerationQueueItem" },
+      "description": "Fila prioritária de denúncias da comunidade para moderação administrativa."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminOperator" },
+      "description": "Controle de acesso RBAC (Super Admin, Admin Estadual e Moderadores Regionais por cidade)."
+    },
+    "/admin_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/AdminOperatorRequest" },
+      "description": "Fila de aprovações de alterações na equipe local solicitadas por Admins Estaduais."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Trilha imutável de auditoria das ações realizadas no Painel Administrativo."
+    },
+    "/app_feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/BetaFeedback" },
+      "description": "Canal privado de testes de lançamento (erros, sugestões e avaliação) visível apenas para Super Admin."
+    },
+    "/pet_posts/{postId}": {
+      "schema": { "$ref": "#/entities/PetPost" },
+      "description": "Publicações da área Causa Animal (adoção responsável e sinalização de abandono/resgate)."
+    },
+    "/pet_posts/{postId}/interests/{applicantUid}": {
+      "schema": { "$ref": "#/entities/PetInterest" },
+      "description": "Solicitações privadas de adoção visíveis apenas para o interessado e o responsável pelo anúncio."
+    },
+    "/pet_posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PetComment" },
+      "description": "Comentários públicos de dúvidas vinculados à publicação pet."
+    },
+    "/pet_posts/{postId}/supports/{userId}": {
+      "schema": { "$ref": "#/entities/PetSupport" },
+      "description": "Apoio ou reforço único por usuário em cada publicação da Causa Animal."
+    },
+    "/pet_posts/{postId}/abuse_reports/{userId}": {
+      "schema": { "$ref": "#/entities/AbuseReport" },
+      "description": "Registro único por usuário de denúncia de venda, golpe ou abuso em publicação pet."
+    },
+    "/pet_city_stats/{cityId}": {
+      "schema": { "$ref": "#/entities/PetCityStatsDoc" },
+      "description": "Totalizadores agregados da Causa Animal por município para leitura única no Painel de Dados."
+    },
+    "/verified_accounts/{uid}": {
+      "schema": { "$ref": "#/entities/VerifiedAccount" },
+      "description": "Contas verificadas institucionais (Prefeituras, ONGs e Especialistas)."
+    },
+    "/verification_requests/{uid}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Solicitações de verificação institucional (Prefeituras, ONGs e Especialistas) aguardando revisão do Super Admin."
+    },
+    "/affiliates/{code}": {
+      "schema": { "$ref": "#/entities/AffiliateAccount" },
+      "description": "Códigos de filiados manuais gerenciados exclusivamente pelo Super Admin."
+    },
+    "/affiliate_referrals/{uid}": {
+      "schema": { "$ref": "#/entities/AffiliateReferral" },
+      "description": "Registro único por usuário cadastrado vinculado a um código de filiado."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppLaunchConfig" },
+      "description": "Configuração pública global do aplicativo (ex.: exibir ou ocultar o aviso inicial de testes pós-lançamento) editável apenas pelo Super Admin."
+    },
+    "/osm_street_cache/{cacheKey}": {
+      "schema": { "$ref": "#/entities/OsmStreetCache" },
+      "description": "Cache geográfico compartilhado de geometrias simplificadas de ruas gravado exclusivamente pelo backend."
+    }
+  }
+}

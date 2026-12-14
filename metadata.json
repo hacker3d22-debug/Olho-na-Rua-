@@ -1,0 +1,7 @@
+{
+  "name": "Olho na Rua",
+  "description": "Plataforma colaborativa de zeladoria urbana para registrar, priorizar, mapear e acompanhar problemas da sua cidade.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"],
+  "icon": "icon.png"
+}

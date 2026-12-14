@@ -1,0 +1,147 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+@import "leaflet.markercluster/dist/MarkerCluster.css";
+@import "leaflet.markercluster/dist/MarkerCluster.Default.css";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+/* Custom scrollbar hiding for horizontal category filter strip */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Safe area padding helper for notched mobile devices */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Leaflet container z-index containment so modals always stay above map controls */
+.leaflet-container {
+  font-family: var(--font-sans);
+  z-index: 10;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 14px;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.14), 0 4px 10px -6px rgba(15, 23, 42, 0.08);
+  padding: 2px;
+}
+
+.leaflet-popup-content {
+  margin: 10px 12px;
+}
+
+/* Custom MarkerCluster badge styles */
+.olho-cluster-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.olho-cluster-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 13px;
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.28);
+  transition: transform 0.15s ease;
+}
+
+.olho-cluster-badge:hover {
+  transform: scale(1.06);
+}
+
+.olho-cluster-sm {
+  background: #0f766e;
+  box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.22), 0 4px 12px rgba(15, 23, 42, 0.24);
+}
+
+.olho-cluster-md {
+  background: #d97706;
+  box-shadow: 0 0 0 5px rgba(217, 119, 6, 0.24), 0 4px 14px rgba(15, 23, 42, 0.26);
+}
+
+.olho-cluster-lg {
+  background: #dc2626;
+  box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.24), 0 4px 16px rgba(15, 23, 42, 0.3);
+}
+
+/* Attention highlight for active neighborhood outage alert banner */
+@keyframes olho-outage-attention {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.38), 0 10px 24px -6px rgba(217, 119, 6, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(217, 119, 6, 0.2), 0 14px 30px -4px rgba(217, 119, 6, 0.34);
+  }
+}
+
+.olho-outage-attention {
+  animation: olho-outage-attention 1.8s ease-in-out infinite;
+}
+
+@keyframes olho-medal-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.olho-medal-enter {
+  animation: olho-medal-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes olho-medal-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.olho-medal-countdown {
+  animation-name: olho-medal-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .olho-outage-attention {
+    animation: none;
+    box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.24);
+  }
+  .olho-medal-enter {
+    animation: none;
+  }
+  .olho-medal-countdown {
+    animation: none;
+  }
+}

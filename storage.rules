@@ -1,0 +1,86 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'hacker3d22@gmail.com'
+        || request.auth.token.olhonaruaRole in ['super_admin', 'state_admin', 'regional_moderator']
+      );
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'hacker3d22@gmail.com'
+        || request.auth.token.olhonaruaRole == 'super_admin'
+      );
+    }
+
+    function isValidImageUpload(maxSizeBytes) {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= maxSizeBytes
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+    }
+
+    match /reports/{userId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && request.auth.uid == userId
+        && fileName.matches('^[a-zA-Z0-9._\\-]{3,120}$')
+        && isValidImageUpload(2 * 1024 * 1024);
+      allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+
+    match /pets/{userId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && request.auth.uid == userId
+        && fileName.matches('^[a-zA-Z0-9._\\-]{3,120}$')
+        && isValidImageUpload(2 * 1024 * 1024);
+      allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+
+    match /resolutions/{userId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && request.auth.uid == userId
+        && fileName.matches('^[a-zA-Z0-9._\\-]{3,120}$')
+        && isValidImageUpload(2 * 1024 * 1024);
+      allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+
+    match /sponsors/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && fileName.matches('^[a-zA-Z0-9._\\-]{3,120}$')
+        && isValidImageUpload(5 * 1024 * 1024);
+      allow delete: if isAdmin();
+    }
+
+    match /avatars/{userId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && request.auth.uid == userId
+        && fileName.matches('^[a-zA-Z0-9._\\-]{3,120}$')
+        && isValidImageUpload(1 * 1024 * 1024);
+      allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+
+    match /verification_docs/{userId}/{fileName} {
+      allow read: if isSuperAdmin() || (isSignedIn() && request.auth.uid == userId);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == userId
+        && fileName.matches('^[a-zA-Z0-9._\\-]{3,120}$')
+        && isValidImageUpload(3 * 1024 * 1024);
+      allow delete: if isSuperAdmin() || (isSignedIn() && request.auth.uid == userId);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
