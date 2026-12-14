@@ -1,19 +1,29 @@
+const DEFAULT_PUBLIC_APP_URL = 'https://olhonarua.app.br';
+
 export function getPublicAppOrigin(): string {
-  const configured = (import.meta.env.VITE_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+  const configured = (
+    import.meta.env.VITE_PUBLIC_APP_URL ||
+    import.meta.env.VITE_LEGACY_REDIRECT_ORIGIN ||
+    DEFAULT_PUBLIC_APP_URL
+  )
+    .trim()
+    .replace(/\/+$/, '');
 
   if (typeof window === 'undefined') {
     return configured;
   }
 
   const host = window.location.hostname.trim().toLowerCase();
-  if (host.startsWith('ais-dev-')) {
-    return configured || window.location.origin.replace('://ais-dev-', '://ais-pre-');
-  }
-  if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.local')) {
-    return configured || window.location.origin;
+  try {
+    const configuredHost = new URL(configured).hostname.trim().toLowerCase();
+    if (host === configuredHost || host === `www.${configuredHost}`) {
+      return window.location.origin;
+    }
+  } catch {
+    // Fallback below if configured URL is malformed
   }
 
-  return window.location.origin;
+  return configured || window.location.origin;
 }
 
 export function buildAppShareUrl(cityId?: string): string {

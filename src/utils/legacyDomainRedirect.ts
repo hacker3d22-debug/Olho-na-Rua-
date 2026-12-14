@@ -1,4 +1,8 @@
-export const OFFICIAL_APP_ORIGIN = (import.meta.env.VITE_LEGACY_REDIRECT_ORIGIN || '')
+const DEFAULT_OFFICIAL_APP_ORIGIN = 'https://olhonarua.app.br';
+
+export const OFFICIAL_APP_ORIGIN = (
+  import.meta.env.VITE_LEGACY_REDIRECT_ORIGIN || DEFAULT_OFFICIAL_APP_ORIGIN
+)
   .trim()
   .replace(/\/+$/, '');
 
