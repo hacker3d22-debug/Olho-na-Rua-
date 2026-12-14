@@ -73,8 +73,8 @@ interface CacheEntry<T> {
 }
 
 class BoundedTtlCache<T> {
-  private readonly store = new Map<string, CacheEntry<T>>();
-  private readonly maxEntries: number;
+  store = new Map<string, CacheEntry<T>>();
+  maxEntries: number;
 
   constructor(maxEntries = 2000) {
     this.maxEntries = maxEntries;
