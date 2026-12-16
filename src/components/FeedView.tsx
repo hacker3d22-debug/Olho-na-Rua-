@@ -37,6 +37,7 @@ import {
   matchesSearchTokens,
 } from '../utils/searchFilter';
 import { CategoryIcon } from './CategoryIcon';
+import { NewPostsPill } from './NewPostsPill';
 import { OfficialSponsorShowcase } from './OfficialSponsorShowcase';
 import { ReportCard } from './ReportCard';
 import { SponsorCarousel } from './SponsorCarousel';
@@ -93,6 +94,9 @@ interface FeedViewProps {
   onTrackSponsorImpression?: (sponsor: LocalSponsor) => void;
   isCachedFallback?: boolean;
   onRetryFirestore?: () => void;
+  pendingNewReports?: CivicReport[];
+  pinnedNewReportIds?: string[];
+  onRevealNewReports?: () => void;
 }
 
 export const FeedView: React.FC<FeedViewProps> = ({
@@ -132,6 +136,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onTrackSponsorImpression,
   isCachedFallback = false,
   onRetryFirestore,
+  pendingNewReports = [],
+  pinnedNewReportIds = [],
+  onRevealNewReports,
 }) => {
   const [visibleLimit, setVisibleLimit] = useState(FEED_PAGE_SIZE);
   const [searchQuery, setSearchQuery] = useState('');
@@ -269,7 +276,20 @@ export const FeedView: React.FC<FeedViewProps> = ({
       return 3; // Sem coordenadas válidas
     };
 
+    const pinnedSet =
+      activeSortTab !== 'resolved' && pinnedNewReportIds.length > 0
+        ? new Set(pinnedNewReportIds)
+        : null;
+
     return [...byNeighborhoodAndQuery].sort((a, b) => {
+      if (pinnedSet) {
+        const aPinned = pinnedSet.has(a.id);
+        const bPinned = pinnedSet.has(b.id);
+        if (aPinned !== bPinned) return aPinned ? -1 : 1;
+        if (aPinned && bPinned) {
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        }
+      }
       if (activeSortTab === 'nearby') {
         const tierDiff = getProximityTier(a) - getProximityTier(b);
         if (tierDiff !== 0) return tierDiff;
@@ -301,6 +321,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   }, [
     reports,
     activeSortTab,
+    pinnedNewReportIds,
     selectedCategory,
     selectedNeighborhood,
     searchQuery,
@@ -712,6 +733,20 @@ export const FeedView: React.FC<FeedViewProps> = ({
           variant="hero"
           onTrackClick={onTrackSponsorClick}
           onTrackImpression={onTrackSponsorImpression}
+        />
+      )}
+
+      {activeSortTab !== 'resolved' && pendingNewReports.length > 0 && onRevealNewReports && (
+        <NewPostsPill
+          count={pendingNewReports.length}
+          authors={pendingNewReports.map((r) => ({
+            id: r.id,
+            authorId: r.authorId,
+            name: r.authorName,
+            photoUrl: r.authorPhotoUrl,
+          }))}
+          onClick={onRevealNewReports}
+          ariaLabel="Ver novas publicações no feed"
         />
       )}
 

@@ -40,6 +40,36 @@ export function buildAppShareUrl(cityId?: string): string {
   }
 }
 
+export function buildReportShareUrl(reportId: string, cityId?: string): string {
+  const origin = getPublicAppOrigin();
+  const cleanId = reportId.trim();
+  try {
+    const url = new URL(`${origin}/r/${encodeURIComponent(cleanId)}`);
+    if (cityId) {
+      url.searchParams.set('city', cityId);
+    }
+    return url.toString();
+  } catch {
+    const suffix = cityId ? `?city=${encodeURIComponent(cityId)}` : '';
+    return `${origin}/r/${encodeURIComponent(cleanId)}${suffix}`;
+  }
+}
+
+export function buildPetShareUrl(petId: string, cityId?: string): string {
+  const origin = getPublicAppOrigin();
+  const cleanId = petId.trim();
+  try {
+    const url = new URL(`${origin}/p/${encodeURIComponent(cleanId)}`);
+    if (cityId) {
+      url.searchParams.set('city', cityId);
+    }
+    return url.toString();
+  } catch {
+    const suffix = cityId ? `?city=${encodeURIComponent(cityId)}` : '';
+    return `${origin}/p/${encodeURIComponent(cleanId)}${suffix}`;
+  }
+}
+
 export async function copyAppShareLink(cityId?: string): Promise<{ ok: boolean; url: string }> {
   const url = buildAppShareUrl(cityId);
   try {

@@ -21,9 +21,10 @@ import {
 } from '../constants/categories';
 import { getReportAffectedStreetsCount } from '../services/storageService';
 import { CivicReport } from '../types/report';
-import { getPublicAppOrigin } from '../utils/shareApp';
+import { buildReportShareUrl } from '../utils/shareApp';
 import { formatApproximateDistance } from '../utils/searchFilter';
 import { CategoryIcon } from './CategoryIcon';
+import { ResilientImage } from './ResilientImage';
 import { UserAvatar } from './UserAvatar';
 import { VerifiedBadgePill } from './VerifiedBadgePill';
 import { useLiveVerifiedBadge } from '../hooks/useLiveVerifiedBadge';
@@ -52,7 +53,6 @@ export const ReportCard: React.FC<ReportCardProps> = ({
   onToggleConfirm,
   onOpenDetail,
 }) => {
-  const [photoFailed, setPhotoFailed] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
   const [isDescExpanded, setIsDescExpanded] = useState(false);
   const [hasDescOverflow, setHasDescOverflow] = useState(false);
@@ -64,7 +64,6 @@ export const ReportCard: React.FC<ReportCardProps> = ({
     normalizeComparableText(cleanDescription) !== normalizeComparableText(report.title);
 
   useEffect(() => {
-    setPhotoFailed(false);
     setIsDescExpanded(false);
   }, [report.id, report.photoUrl, cleanDescription]);
 
@@ -102,7 +101,7 @@ export const ReportCard: React.FC<ReportCardProps> = ({
       ? OUTAGE_COVERAGE_MAP[report.outageCoverage]?.shortLabel
       : undefined;
   const authorDisplayName = (report.authorName || '').trim() || 'Morador(a)';
-  const showPhoto = Boolean(report.photoUrl && !photoFailed);
+  const showPhoto = Boolean(report.photoUrl);
   const isResolvedLocked = report.status === 'Resolvido' && !report.isSeed;
   const distanceLabel = formatApproximateDistance(distanceMeters ?? null);
   const liveAuthorBadge = useLiveVerifiedBadge({
@@ -144,10 +143,7 @@ export const ReportCard: React.FC<ReportCardProps> = ({
   };
 
   const handleShareQuick = async () => {
-    const shareUrlObj = new URL(`${getPublicAppOrigin()}/`);
-    shareUrlObj.searchParams.set('city', report.cityId);
-    shareUrlObj.searchParams.set('report', report.id);
-    const shareUrl = shareUrlObj.toString();
+    const shareUrl = buildReportShareUrl(report.id, report.cityId);
 
     const shareText = [
       `📍 *Olho na Rua — ${report.cityName} - ${report.cityState}*`,
@@ -222,29 +218,23 @@ export const ReportCard: React.FC<ReportCardProps> = ({
         </div>
 
         {/* Featured Full-Width 16:9 Photo (only rendered when image exists) */}
-        {showPhoto && (
-          <button
-            type="button"
-            onClick={() => onOpenDetail(report)}
-            aria-label={`Abrir detalhes e foto de ${report.title}`}
-            className="relative block w-full aspect-[16/9] bg-slate-100 overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-inset"
-          >
-            <img
-              src={report.photoUrl}
-              alt={report.title}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onError={() => setPhotoFailed(true)}
-              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-            />
-            <span
-              aria-hidden="true"
-              className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-slate-950/65 text-white flex items-center justify-center backdrop-blur-[2px] shadow-xs"
-            >
-              <Maximize2 size={13} />
-            </span>
-          </button>
+        {showPhoto && report.photoUrl && (
+          <ResilientImage
+            src={report.photoUrl}
+            alt={report.title}
+            containerClassName="relative w-full aspect-[16/9] group"
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+            ariaLabel={`Abrir detalhes e foto de ${report.title}`}
+            onImageClick={() => onOpenDetail(report)}
+            overlay={
+              <span
+                aria-hidden="true"
+                className="absolute bottom-2 right-2 w-7 h-7 rounded-lg bg-slate-950/65 text-white flex items-center justify-center backdrop-blur-[2px] shadow-xs"
+              >
+                <Maximize2 size={13} />
+              </span>
+            }
+          />
         )}
 
         {/* Clean Text Body: Category + Title + Expandable Description ('ver mais') + Address */}

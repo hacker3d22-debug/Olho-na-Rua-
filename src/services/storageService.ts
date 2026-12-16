@@ -558,18 +558,20 @@ function buildScopedCloudReportsQuery(
   cityId: string,
   pageSize: number,
   statusScope: ReportStatusScope,
-  cursorDoc?: QueryDocumentSnapshot<DocumentData>
+  cursorDoc?: QueryDocumentSnapshot<DocumentData> | Date
 ): Query<DocumentData> {
   const constraints = [where('cityId', '==', cityId)];
+  const cursorArg =
+    cursorDoc instanceof Date ? Timestamp.fromDate(cursorDoc) : cursorDoc;
 
   if (statusScope === 'open') {
-    return cursorDoc
+    return cursorArg
       ? query(
           collection(db, 'reports'),
           ...constraints,
           where('status', 'in', OPEN_STATUS_VALUES),
           orderBy('createdAt', 'desc'),
-          startAfter(cursorDoc),
+          startAfter(cursorArg),
           limit(pageSize)
         )
       : query(
@@ -582,13 +584,13 @@ function buildScopedCloudReportsQuery(
   }
 
   if (statusScope === 'resolved') {
-    return cursorDoc
+    return cursorArg
       ? query(
           collection(db, 'reports'),
           ...constraints,
           where('status', '==', 'Resolvido'),
           orderBy('resolvedAt', 'desc'),
-          startAfter(cursorDoc),
+          startAfter(cursorArg),
           limit(pageSize)
         )
       : query(
@@ -600,12 +602,12 @@ function buildScopedCloudReportsQuery(
         );
   }
 
-  return cursorDoc
+  return cursorArg
     ? query(
         collection(db, 'reports'),
         ...constraints,
         orderBy('createdAt', 'desc'),
-        startAfter(cursorDoc),
+        startAfter(cursorArg),
         limit(pageSize)
       )
     : query(
@@ -619,15 +621,17 @@ function buildScopedCloudReportsQuery(
 function buildResolvedCreatedAtFallbackQuery(
   cityId: string,
   pageSize: number,
-  cursorDoc?: QueryDocumentSnapshot<DocumentData>
+  cursorDoc?: QueryDocumentSnapshot<DocumentData> | Date
 ): Query<DocumentData> {
-  return cursorDoc
+  const cursorArg =
+    cursorDoc instanceof Date ? Timestamp.fromDate(cursorDoc) : cursorDoc;
+  return cursorArg
     ? query(
         collection(db, 'reports'),
         where('cityId', '==', cityId),
         where('status', '==', 'Resolvido'),
         orderBy('createdAt', 'desc'),
-        startAfter(cursorDoc),
+        startAfter(cursorArg),
         limit(pageSize)
       )
     : query(
@@ -1059,9 +1063,203 @@ export const storageService = {
     );
   },
 
+  getCachedCityReports(
+    cityId: string,
+    statusScope: ReportStatusScope = 'open'
+  ): { reports: CivicReport[]; cachedAt: number; isFresh: boolean } | null {
+    const cacheScope = statusScope === 'resolved' ? 'resolved' : 'open';
+    const cached = firestoreCache.readCityReportsWithMeta(cityId, cacheScope, true);
+    if (!cached || cached.reports.length === 0) return null;
+    const filtered = sortReportsForScope(
+      cached.reports.filter((r) => {
+        if (statusScope === 'open') return r.status !== 'Resolvido';
+        if (statusScope === 'resolved') return r.status === 'Resolvido';
+        return true;
+      }),
+      statusScope
+    );
+    if (filtered.length === 0) return null;
+    return {
+      reports: filtered,
+      cachedAt: cached.cachedAt,
+      isFresh: cached.isFresh,
+    };
+  },
+
+  async fetchInitialCloudReportsPage(
+    cityId: string,
+    pageSize = 20,
+    statusScope: ReportStatusScope = 'open'
+  ): Promise<ReportsPageUpdate> {
+    const safePageSize = Math.max(5, Math.min(50, pageSize));
+    const cacheScope = statusScope === 'resolved' ? 'resolved' : 'open';
+
+    if (isFirestoreBlocked()) {
+      const cached = this.getCachedCityReports(cityId, statusScope);
+      return {
+        reports: cached?.reports ?? [],
+        lastDoc: null,
+        hasMore: false,
+        fromCache: true,
+        hasError: true,
+      };
+    }
+
+    return dedupeInFlight(
+      `initial_reports:${cityId}:${statusScope}:${safePageSize}`,
+      `storageService.fetchInitialCloudReportsPage.${statusScope}`,
+      async () => {
+        try {
+          const indexedQuery = buildScopedCloudReportsQuery(
+            cityId,
+            safePageSize,
+            statusScope
+          );
+          const snap = await executeWithResilience(
+            `storageService.fetchInitialCloudReportsPage.${statusScope}`,
+            () => getDocs(indexedQuery)
+          );
+          trackFirestoreDocsRead(
+            `storageService.fetchInitialCloudReportsPage.${statusScope}`,
+            snap.size
+          );
+          const docs = snap.docs;
+          const mapped = mapReportDocs(docs).filter((r) => !r.retentionArchived);
+          if (mapped.length > 0) {
+            firestoreCache.writeCityReports(cityId, cacheScope, mapped);
+          }
+          return {
+            reports: mapped,
+            lastDoc: docs.length > 0 ? docs[docs.length - 1] : null,
+            hasMore: docs.length === safePageSize,
+            fromCache: false,
+            hasError: false,
+          };
+        } catch (error) {
+          const code =
+            typeof error === 'object' && error !== null && 'code' in error
+              ? String((error as { code?: unknown }).code)
+              : '';
+          if (code === 'failed-precondition') {
+            try {
+              const fallbackQuery =
+                statusScope === 'resolved'
+                  ? buildResolvedCreatedAtFallbackQuery(cityId, safePageSize)
+                  : query(
+                      collection(db, 'reports'),
+                      where('cityId', '==', cityId),
+                      limit(safePageSize)
+                    );
+              const fallbackSnap = await executeWithResilience(
+                `storageService.fetchInitialCloudReportsPage.${statusScope}.fallback`,
+                () => getDocs(fallbackQuery)
+              );
+              trackFirestoreDocsRead(
+                `storageService.fetchInitialCloudReportsPage.${statusScope}.fallback`,
+                fallbackSnap.size
+              );
+              const mapped = sortReportsForScope(
+                mapReportDocs(fallbackSnap.docs).filter((r) => {
+                  if (r.retentionArchived) return false;
+                  if (statusScope === 'open') return r.status !== 'Resolvido';
+                  if (statusScope === 'resolved') return r.status === 'Resolvido';
+                  return true;
+                }),
+                statusScope
+              );
+              if (mapped.length > 0) {
+                firestoreCache.writeCityReports(cityId, cacheScope, mapped);
+              }
+              return {
+                reports: mapped,
+                lastDoc:
+                  fallbackSnap.docs.length > 0
+                    ? fallbackSnap.docs[fallbackSnap.docs.length - 1]
+                    : null,
+                hasMore: fallbackSnap.docs.length === safePageSize,
+                fromCache: false,
+                hasError: false,
+              };
+            } catch {
+              // Fall through to cache fallback below
+            }
+          }
+
+          const cached = this.getCachedCityReports(cityId, statusScope);
+          return {
+            reports: cached?.reports ?? [],
+            lastDoc: null,
+            hasMore: false,
+            fromCache: true,
+            hasError: true,
+          };
+        }
+      }
+    );
+  },
+
+  subscribeToNewCloudReportsSince(
+    cityId: string,
+    sinceIso: string,
+    statusScope: ReportStatusScope = 'open',
+    onNewReports: (reports: CivicReport[]) => void,
+    pageSize = 15
+  ): Unsubscribe {
+    const cleanCityId = cityId.trim();
+    const sinceMs = Date.parse(sinceIso);
+    if (!cleanCityId || !Number.isFinite(sinceMs) || isFirestoreBlocked()) {
+      return () => undefined;
+    }
+
+    const safePageSize = Math.max(5, Math.min(30, pageSize));
+    const sinceTs = Timestamp.fromMillis(sinceMs + 1);
+    const listenerKey = `reports_delta:${cleanCityId}:${statusScope}:${sinceMs}:${safePageSize}`;
+
+    return acquireSharedListener<CivicReport[]>(
+      listenerKey,
+      `storageService.subscribeToNewCloudReportsSince.${statusScope}`,
+      (emit, emitError) => {
+        const deltaQuery = query(
+          collection(db, 'reports'),
+          where('cityId', '==', cleanCityId),
+          where('createdAt', '>', sinceTs),
+          orderBy('createdAt', 'desc'),
+          limit(safePageSize)
+        );
+        return onSnapshot(
+          deltaQuery,
+          (snapshot) => {
+            if (snapshot.size > 0) {
+              trackFirestoreDocsRead(
+                `storageService.subscribeToNewCloudReportsSince.${statusScope}`,
+                snapshot.size
+              );
+            }
+            const mapped = mapReportDocs(snapshot.docs).filter((r) => {
+              if (r.retentionArchived) return false;
+              if (statusScope === 'open') return r.status !== 'Resolvido';
+              if (statusScope === 'resolved') return r.status === 'Resolvido';
+              return true;
+            });
+            if (mapped.length > 0) {
+              emit(mapped);
+            }
+          },
+          (error) => {
+            emitError(error);
+          }
+        );
+      },
+      onNewReports,
+      () => {
+        // Non-blocking delta listener: keep cached feed intact on error
+      }
+    );
+  },
+
   async fetchMoreCloudReports(
     cityId: string,
-    cursorDoc: QueryDocumentSnapshot<DocumentData>,
+    cursorDoc: QueryDocumentSnapshot<DocumentData> | Date,
     pageSize = 20,
     statusScope: ReportStatusScope = 'all'
   ): Promise<ReportsPageUpdate> {

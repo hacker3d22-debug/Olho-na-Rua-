@@ -347,7 +347,7 @@ function buildCityPetPostsConstraints(
   cityId: string,
   filters: PetPostQueryFilters,
   pageSize: number,
-  cursorDoc?: QueryDocumentSnapshot<DocumentData>
+  cursorDoc?: QueryDocumentSnapshot<DocumentData> | Date
 ): QueryConstraint[] {
   const constraints: QueryConstraint[] = [where('cityId', '==', cityId)];
   if (filters.postType && filters.postType !== 'all') {
@@ -358,7 +358,9 @@ function buildCityPetPostsConstraints(
   }
   constraints.push(orderBy('createdAt', 'desc'));
   if (cursorDoc) {
-    constraints.push(startAfter(cursorDoc));
+    constraints.push(
+      startAfter(cursorDoc instanceof Date ? Timestamp.fromDate(cursorDoc) : cursorDoc)
+    );
   }
   constraints.push(limit(pageSize));
   return constraints;
@@ -409,6 +411,13 @@ export const petService = {
             const mapped = snapshot.docs
               .map((d) => mapPetPostDoc(d.id, d.data() as Record<string, unknown>))
               .filter((p) => !p.retentionArchived);
+            if (
+              mapped.length > 0 &&
+              (!filters.postType || filters.postType === 'all') &&
+              (!filters.status || filters.status === 'all')
+            ) {
+              firestoreCache.writeCityPetPosts(cityId, mapped);
+            }
             emit({
               posts: mapped,
               lastDoc: snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null,
@@ -466,10 +475,171 @@ export const petService = {
     );
   },
 
+  getCachedCityPetPosts(
+    cityId: string
+  ): { posts: PetPost[]; cachedAt: number; isFresh: boolean } | null {
+    const cleanCityId = cityId.trim();
+    if (!cleanCityId) return null;
+    const cached = firestoreCache.readCityPetPostsWithMeta(cleanCityId, true);
+    if (!cached || cached.posts.length === 0) return null;
+    return {
+      posts: applyClientFilterAndSort(cached.posts, { postType: 'all', status: 'all' }),
+      cachedAt: cached.cachedAt,
+      isFresh: cached.isFresh,
+    };
+  },
+
+  async fetchInitialCityPetPostsPage(
+    cityId: string,
+    filters: PetPostQueryFilters
+  ): Promise<PetPostsPageUpdate> {
+    const cleanCityId = cityId.trim();
+    const pageSize = Math.max(5, Math.min(filters.pageSize ?? 20, 60));
+    if (!cleanCityId) return { posts: [], lastDoc: null, hasMore: false };
+
+    if (isFirestoreBlocked()) {
+      const cached = this.getCachedCityPetPosts(cleanCityId);
+      return {
+        posts: cached ? applyClientFilterAndSort(cached.posts, filters) : [],
+        lastDoc: null,
+        hasMore: false,
+      };
+    }
+
+    return dedupeInFlight(
+      `initial_pets:${cleanCityId}:${filters.postType ?? 'all'}:${filters.status ?? 'all'}:${pageSize}`,
+      'petService.fetchInitialCityPetPostsPage',
+      async () => {
+        try {
+          const constraints = buildCityPetPostsConstraints(cleanCityId, filters, pageSize);
+          const snap = await executeWithResilience(
+            'petService.fetchInitialCityPetPostsPage',
+            () => getDocs(query(collection(db, 'pet_posts'), ...constraints))
+          );
+          trackFirestoreDocsRead('petService.fetchInitialCityPetPostsPage', snap.size);
+          const mapped = snap.docs
+            .map((d) => mapPetPostDoc(d.id, d.data() as Record<string, unknown>))
+            .filter((p) => !p.retentionArchived);
+          if (
+            mapped.length > 0 &&
+            (!filters.postType || filters.postType === 'all') &&
+            (!filters.status || filters.status === 'all')
+          ) {
+            firestoreCache.writeCityPetPosts(cleanCityId, mapped);
+          }
+          return {
+            posts: mapped,
+            lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+            hasMore: snap.docs.length === pageSize,
+          };
+        } catch (error) {
+          const code =
+            typeof error === 'object' && error !== null && 'code' in error
+              ? String((error as { code?: unknown }).code)
+              : '';
+          if (code === 'failed-precondition') {
+            try {
+              const fallbackSnap = await executeWithResilience(
+                'petService.fetchInitialCityPetPostsPage.fallback',
+                () =>
+                  getDocs(
+                    query(
+                      collection(db, 'pet_posts'),
+                      where('cityId', '==', cleanCityId),
+                      limit(40)
+                    )
+                  )
+              );
+              trackFirestoreDocsRead(
+                'petService.fetchInitialCityPetPostsPage.fallback',
+                fallbackSnap.size
+              );
+              const mapped = applyClientFilterAndSort(
+                fallbackSnap.docs
+                  .map((d) => mapPetPostDoc(d.id, d.data() as Record<string, unknown>))
+                  .filter((p) => !p.retentionArchived),
+                filters
+              ).slice(0, pageSize);
+              if (
+                mapped.length > 0 &&
+                (!filters.postType || filters.postType === 'all') &&
+                (!filters.status || filters.status === 'all')
+              ) {
+                firestoreCache.writeCityPetPosts(cleanCityId, mapped);
+              }
+              return {
+                posts: mapped,
+                lastDoc: null,
+                hasMore: false,
+              };
+            } catch {
+              // Fall through to cached fallback
+            }
+          }
+          const cached = this.getCachedCityPetPosts(cleanCityId);
+          return {
+            posts: cached ? applyClientFilterAndSort(cached.posts, filters) : [],
+            lastDoc: null,
+            hasMore: false,
+          };
+        }
+      }
+    );
+  },
+
+  subscribeToNewPetPostsSince(
+    cityId: string,
+    sinceIso: string,
+    onNewPosts: (posts: PetPost[]) => void,
+    pageSize = 15
+  ): Unsubscribe {
+    const cleanCityId = cityId.trim();
+    const sinceMs = Date.parse(sinceIso);
+    if (!cleanCityId || !Number.isFinite(sinceMs) || isFirestoreBlocked()) {
+      return () => undefined;
+    }
+    const safePageSize = Math.max(5, Math.min(30, pageSize));
+    const sinceTs = Timestamp.fromMillis(sinceMs + 1);
+    const listenerKey = `pet_posts_delta:${cleanCityId}:${sinceMs}:${safePageSize}`;
+
+    return acquireSharedListener<PetPost[]>(
+      listenerKey,
+      'petService.subscribeToNewPetPostsSince',
+      (emit, emitError) => {
+        const deltaQuery = query(
+          collection(db, 'pet_posts'),
+          where('cityId', '==', cleanCityId),
+          where('createdAt', '>', sinceTs),
+          orderBy('createdAt', 'desc'),
+          limit(safePageSize)
+        );
+        return onSnapshot(
+          deltaQuery,
+          (snapshot) => {
+            if (snapshot.size > 0) {
+              trackFirestoreDocsRead('petService.subscribeToNewPetPostsSince', snapshot.size);
+            }
+            const mapped = snapshot.docs
+              .map((d) => mapPetPostDoc(d.id, d.data() as Record<string, unknown>))
+              .filter((p) => !p.retentionArchived);
+            if (mapped.length > 0) {
+              emit(mapped);
+            }
+          },
+          (error) => emitError(error)
+        );
+      },
+      onNewPosts,
+      () => {
+        // Non-blocking delta listener
+      }
+    );
+  },
+
   async fetchMoreCityPetPosts(
     cityId: string,
     filters: PetPostQueryFilters,
-    cursorDoc: QueryDocumentSnapshot<DocumentData>
+    cursorDoc: QueryDocumentSnapshot<DocumentData> | Date
   ): Promise<PetPostsPageUpdate> {
     if (isFirestoreBlocked()) {
       return { posts: [], lastDoc: null, hasMore: false };

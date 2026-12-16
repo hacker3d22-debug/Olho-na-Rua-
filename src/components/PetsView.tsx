@@ -18,6 +18,7 @@ import {
   matchesNeighborhoodFilter,
   matchesSearchTokens,
 } from '../utils/searchFilter';
+import { NewPostsPill } from './NewPostsPill';
 import { PetPostCard } from './PetPostCard';
 
 interface PetsViewProps {
@@ -38,6 +39,8 @@ interface PetsViewProps {
   onToggleSupport: (post: PetPost) => void;
   onOpenDetail: (post: PetPost) => void;
   onOpenCreate: (initialMode?: PetPostType) => void;
+  pendingNewPosts?: PetPost[];
+  onRevealNewPosts?: () => void;
 }
 
 type StatusScope = 'active' | 'closed' | 'all';
@@ -60,6 +63,8 @@ export const PetsView: React.FC<PetsViewProps> = ({
   onToggleSupport,
   onOpenDetail,
   onOpenCreate,
+  pendingNewPosts = [],
+  onRevealNewPosts,
 }) => {
   const [statusScope, setStatusScope] = useState<StatusScope>('active');
   const [speciesFilter, setSpeciesFilter] = useState<PetSpecies | 'all'>('all');
@@ -408,6 +413,20 @@ export const PetsView: React.FC<PetsViewProps> = ({
             Limpar busca
           </button>
         </div>
+      )}
+
+      {pendingNewPosts.length > 0 && onRevealNewPosts && (
+        <NewPostsPill
+          count={pendingNewPosts.length}
+          authors={pendingNewPosts.map((p) => ({
+            id: p.id,
+            authorId: p.authorId,
+            name: p.authorName,
+            photoUrl: p.authorPhotoUrl,
+          }))}
+          onClick={onRevealNewPosts}
+          ariaLabel="Ver novas publicações na Causa Animal"
+        />
       )}
 
       {/* Content Grid / Loading / Empty State */}

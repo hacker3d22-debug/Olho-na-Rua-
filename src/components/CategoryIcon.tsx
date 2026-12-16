@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   CloudRainWind,
   Construction,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { CATEGORY_MAP } from '../constants/categories';
 import { ReportCategory } from '../types/report';
+import { ResilientImage } from './ResilientImage';
 
 interface CategoryIconProps {
   category: ReportCategory;
@@ -58,10 +59,9 @@ export const ReportPhoto: React.FC<ReportPhotoProps> = ({
   className = 'w-full aspect-[4/3]',
   archivedLabel,
 }) => {
-  const [hasError, setHasError] = useState(false);
   const meta = CATEGORY_MAP[category];
 
-  if (!src || hasError) {
+  if (!src) {
     return (
       <div
         className={`${className} ${meta.iconBgClass} flex flex-col items-center justify-center gap-1.5 border border-slate-200/70 text-center px-4 py-4`}
@@ -80,14 +80,12 @@ export const ReportPhoto: React.FC<ReportPhotoProps> = ({
   }
 
   return (
-    <img
+    <ResilientImage
       src={src}
       alt={alt}
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      onError={() => setHasError(true)}
-      className={`${className} object-cover bg-slate-100`}
+      containerClassName={className}
+      className="w-full h-full object-cover bg-slate-100"
+      loading="eager"
     />
   );
 };

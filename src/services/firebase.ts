@@ -40,8 +40,8 @@ function createFirestoreInstance(): Firestore {
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const storage = getStorage(app);
-storage.maxUploadRetryTime = 5000;
-storage.maxOperationRetryTime = 5000;
+storage.maxUploadRetryTime = 15000;
+storage.maxOperationRetryTime = 15000;
 export const functions = getFunctions(app, 'southamerica-east1');
 export const IS_CLOUD_FUNCTIONS_ENABLED =
   import.meta.env.VITE_USE_CLOUD_FUNCTIONS !== 'false';

@@ -10,7 +10,7 @@ import {
   onDocumentUpdated,
   onDocumentWritten,
 } from 'firebase-functions/v2/firestore';
-import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 
 const FIRESTORE_DATABASE_ID =
@@ -4485,3 +4485,273 @@ export const enrichAffectedStreetGeometry = onDocumentCreated(
     ]);
   }
 );
+
+function escapeHtmlAttrCF(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function truncateMetaTextCF(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  const clean = value.replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+}
+
+function inferImageMimeFromUrlCF(url: string): string {
+  if (/\.webp(\?|$)/i.test(url)) return 'image/webp';
+  if (/\.png(\?|$)/i.test(url)) return 'image/png';
+  if (/\.gif(\?|$)/i.test(url)) return 'image/gif';
+  return 'image/jpeg';
+}
+
+function parseDataImageUriCF(
+  value: unknown
+): { mimeType: string; buffer: Buffer } | null {
+  if (typeof value !== 'string') return null;
+  const match = value
+    .trim()
+    .match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) return null;
+  const rawMime = match[1].toLowerCase();
+  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  try {
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length === 0 || buffer.length > 2 * 1024 * 1024) return null;
+    return { mimeType, buffer };
+  } catch {
+    return null;
+  }
+}
+
+export const sharePreview = onRequest(
+  {
+    region: FUNCTION_REGION,
+    memory: '256MiB',
+    timeoutSeconds: 15,
+  },
+  async (req, res) => {
+    const rawHost = String(req.get('x-forwarded-host') || req.get('host') || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const proto =
+      String(req.get('x-forwarded-proto') || 'https')
+        .split(',')[0]
+        .trim() === 'http'
+        ? 'http'
+        : 'https';
+    const origin =
+      rawHost &&
+      !rawHost.endsWith('.cloudfunctions.net') &&
+      !rawHost.endsWith('.run.app')
+        ? `${proto}://${rawHost}`
+        : 'https://olhonarua.app.br';
+
+    const cleanPath = (req.path || '/').replace(/\/+$/, '') || '/';
+
+    // 1. Endpoint de mídia para fotos antigas salvas em data:image/... (crawlers exigem URL HTTPS)
+    const mediaMatch = cleanPath.match(/^\/m\/(r|p)\/([a-zA-Z0-9_-]{4,128})$/);
+    if (mediaMatch) {
+      const kind = mediaMatch[1];
+      const docId = mediaMatch[2];
+      const colName = kind === 'r' ? 'reports' : 'pet_posts';
+
+      try {
+        const snap = await db.collection(colName).doc(docId).get();
+        const data = snap.exists ? ((snap.data() || {}) as Record<string, unknown>) : null;
+        if (!data || data.hidden === true) {
+          res.redirect(302, `${origin}/og-share.jpg`);
+          return;
+        }
+        const photoUrl = typeof data.photoUrl === 'string' ? data.photoUrl.trim() : '';
+        const parsedDataImg = parseDataImageUriCF(photoUrl);
+        if (parsedDataImg) {
+          res.setHeader('Content-Type', parsedDataImg.mimeType);
+          res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
+          res.status(200).send(parsedDataImg.buffer);
+          return;
+        }
+        if (photoUrl.startsWith('https://')) {
+          res.redirect(302, photoUrl);
+          return;
+        }
+      } catch {
+        // Fallback to default app share image
+      }
+
+      res.redirect(302, `${origin}/og-share.jpg`);
+      return;
+    }
+
+    // 2. Endpoint HTML de pré-visualização (/r/:id ou /p/:id)
+    const pageMatch = cleanPath.match(/^\/(r|p)\/([a-zA-Z0-9_-]{4,128})$/);
+    const queryCityRaw = typeof req.query.city === 'string' ? req.query.city.trim() : '';
+    const safeQueryCity = /^[a-z0-9-]{2,100}$/.test(queryCityRaw) ? queryCityRaw : '';
+
+    let metaTitle = 'Olho na Rua — Zeladoria Urbana Colaborativa';
+    let metaDescription =
+      'Plataforma colaborativa de zeladoria urbana para registrar, priorizar e resolver ocorrências na sua cidade.';
+    let imageUrl = `${origin}/og-share.jpg`;
+    let imageType = 'image/jpeg';
+    let hasDefaultImageDimensions = true;
+    let targetUrl = safeQueryCity
+      ? `${origin}/?city=${encodeURIComponent(safeQueryCity)}`
+      : `${origin}/`;
+    let canonicalUrl = `${origin}${cleanPath}`;
+
+    if (pageMatch) {
+      const kind = pageMatch[1];
+      const docId = pageMatch[2];
+      const colName = kind === 'r' ? 'reports' : 'pet_posts';
+      const paramKey = kind === 'r' ? 'report' : 'pet';
+
+      targetUrl = safeQueryCity
+        ? `${origin}/?city=${encodeURIComponent(safeQueryCity)}&${paramKey}=${encodeURIComponent(docId)}`
+        : `${origin}/?${paramKey}=${encodeURIComponent(docId)}`;
+
+      try {
+        const snap = await db.collection(colName).doc(docId).get();
+        const data = snap.exists ? ((snap.data() || {}) as Record<string, unknown>) : null;
+
+        if (data && data.hidden !== true) {
+          const docCityId =
+            typeof data.cityId === 'string' && /^[a-z0-9-]{2,100}$/.test(data.cityId.trim())
+              ? data.cityId.trim()
+              : safeQueryCity;
+          const cityName = truncateMetaTextCF(data.cityName, 60);
+          const cityState = truncateMetaTextCF(data.cityState, 8);
+          const cityLabel =
+            cityName && cityState
+              ? `${cityName} - ${cityState}`
+              : cityName || 'Olho na Rua';
+          const neighborhood = truncateMetaTextCF(data.neighborhood, 60);
+          const rawTitle = truncateMetaTextCF(data.title, 110);
+          const rawDesc = truncateMetaTextCF(data.description, 150);
+
+          if (docCityId) {
+            targetUrl = `${origin}/?city=${encodeURIComponent(docCityId)}&${paramKey}=${encodeURIComponent(docId)}`;
+            canonicalUrl = `${origin}/${kind}/${encodeURIComponent(docId)}?city=${encodeURIComponent(docCityId)}`;
+          }
+
+          if (kind === 'r') {
+            const category = truncateMetaTextCF(data.category, 40);
+            metaTitle = rawTitle
+              ? `${rawTitle} · ${cityLabel} | Olho na Rua`
+              : `Ocorrência em ${cityLabel} | Olho na Rua`;
+            const locationPrefix = [
+              category || 'Ocorrência urbana',
+              neighborhood ? `Bairro ${neighborhood}` : '',
+              cityLabel !== 'Olho na Rua' ? cityLabel : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            metaDescription =
+              rawDesc && rawDesc.toLowerCase() !== rawTitle.toLowerCase()
+                ? truncateMetaTextCF(`${locationPrefix} — ${rawDesc}`, 200)
+                : truncateMetaTextCF(
+                    `${locationPrefix}. Acompanhe e apoie esta cobrança de zeladoria no Olho na Rua.`,
+                    200
+                  );
+          } else {
+            const postType = String(data.postType || '') === 'rescue' ? 'Resgate Animal' : 'Adoção Responsável';
+            metaTitle = rawTitle
+              ? `${rawTitle} (${postType}) · ${cityLabel} | Olho na Rua`
+              : `${postType} em ${cityLabel} | Olho na Rua`;
+            // Privacidade estrita: nunca incluir telefone ou endereço exato em meta tags públicas de pets
+            const locationPrefix = [
+              postType,
+              neighborhood ? `Bairro ${neighborhood}` : '',
+              cityLabel !== 'Olho na Rua' ? cityLabel : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            metaDescription = rawDesc
+              ? truncateMetaTextCF(`${locationPrefix} — ${rawDesc}`, 200)
+              : truncateMetaTextCF(
+                  `${locationPrefix}. Veja detalhes e ajude pelo Olho na Rua.`,
+                  200
+                );
+          }
+
+          const rawPhotoUrl = typeof data.photoUrl === 'string' ? data.photoUrl.trim() : '';
+          if (rawPhotoUrl.startsWith('https://')) {
+            imageUrl = rawPhotoUrl;
+            imageType = inferImageMimeFromUrlCF(rawPhotoUrl);
+            hasDefaultImageDimensions = false;
+          } else {
+            const parsedDataImg = parseDataImageUriCF(rawPhotoUrl);
+            if (parsedDataImg) {
+              imageUrl = `${origin}/m/${kind}/${encodeURIComponent(docId)}`;
+              imageType = parsedDataImg.mimeType;
+              hasDefaultImageDimensions = false;
+            }
+          }
+        }
+      } catch {
+        // Fallback safely to default OG metadata and redirect to targetUrl
+      }
+    }
+
+    const escapedTitle = escapeHtmlAttrCF(metaTitle);
+    const escapedDesc = escapeHtmlAttrCF(metaDescription);
+    const escapedImage = escapeHtmlAttrCF(imageUrl);
+    const escapedImageType = escapeHtmlAttrCF(imageType);
+    const escapedCanonical = escapeHtmlAttrCF(canonicalUrl);
+    const escapedTargetHref = escapeHtmlAttrCF(targetUrl);
+    const safeTargetScriptJson = JSON.stringify(targetUrl).replace(/</g, '\\u003c');
+
+    const html = `<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${escapedTitle}</title>
+    <meta name="description" content="${escapedDesc}" />
+    <link rel="canonical" href="${escapedCanonical}" />
+    <meta property="og:site_name" content="Olho na Rua" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:type" content="article" />
+    <meta property="og:url" content="${escapedCanonical}" />
+    <meta property="og:title" content="${escapedTitle}" />
+    <meta property="og:description" content="${escapedDesc}" />
+    <meta property="og:image" content="${escapedImage}" />
+    <meta property="og:image:secure_url" content="${escapedImage}" />
+    <meta property="og:image:type" content="${escapedImageType}" />
+    ${
+      hasDefaultImageDimensions
+        ? '<meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />'
+        : ''
+    }
+    <meta property="og:image:alt" content="${escapedTitle}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${escapedTitle}" />
+    <meta name="twitter:description" content="${escapedDesc}" />
+    <meta name="twitter:image" content="${escapedImage}" />
+    <meta name="twitter:image:alt" content="${escapedTitle}" />
+    <script>
+      window.location.replace(${safeTargetScriptJson});
+    </script>
+    <noscript>
+      <meta http-equiv="refresh" content="0;url=${escapedTargetHref}" />
+    </noscript>
+  </head>
+  <body style="font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
+    <div>
+      <p style="font-size:15px;font-weight:600;margin:0 0 12px;">Abrindo publicação no Olho na Rua...</p>
+      <a href="${escapedTargetHref}" style="display:inline-block;padding:10px 18px;border-radius:12px;background:#0f766e;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;">Abrir agora</a>
+    </div>
+  </body>
+</html>`;
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=300');
+    res.status(200).send(html);
+  }
+);
+

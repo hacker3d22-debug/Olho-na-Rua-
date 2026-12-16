@@ -54,9 +54,10 @@ import {
   UserProfile,
 } from '../types/report';
 import { ActiveReplyState, buildCommentThreads } from '../utils/commentThreads';
-import { getPublicAppOrigin } from '../utils/shareApp';
+import { buildReportShareUrl } from '../utils/shareApp';
 import { CategoryIcon, ReportPhoto } from './CategoryIcon';
 import { CitizenTierEmblem } from './CitizenTierEmblem';
+import { ResilientImage } from './ResilientImage';
 import { UserAvatar } from './UserAvatar';
 import { VerifiedBadgePill } from './VerifiedBadgePill';
 import {
@@ -390,10 +391,7 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
   );
 
   const handleShareDemand = async () => {
-    const shareUrlObj = new URL(`${getPublicAppOrigin()}/`);
-    shareUrlObj.searchParams.set('city', report.cityId);
-    shareUrlObj.searchParams.set('report', report.id);
-    const shareUrl = shareUrlObj.toString();
+    const shareUrl = buildReportShareUrl(report.id, report.cityId);
 
     const shareText = [
       `📍 *Olho na Rua — Cobrança de Zeladoria*`,
@@ -1456,11 +1454,12 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
                 </div>
 
                 {report.resolution?.photoUrl && (
-                  <img
+                  <ResilientImage
                     src={report.resolution.photoUrl}
                     alt="Foto da solução enviada"
-                    referrerPolicy="no-referrer"
-                    className="w-full max-h-48 object-cover rounded-xl border border-slate-200"
+                    containerClassName="relative w-full aspect-[16/9] max-h-48 rounded-xl border border-slate-200"
+                    className="w-full h-full object-cover"
+                    loading="eager"
                   />
                 )}
 
@@ -1507,10 +1506,12 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
                   <p className="text-xs text-slate-700">{report.resolution.note}</p>
                 )}
                 {report.resolution?.photoUrl ? (
-                  <img
+                  <ResilientImage
                     src={report.resolution.photoUrl}
                     alt="Comprovante da solução"
-                    className="w-full max-h-48 object-cover rounded-xl border border-slate-200"
+                    containerClassName="relative w-full aspect-[16/9] max-h-48 rounded-xl border border-slate-200"
+                    className="w-full h-full object-cover"
+                    loading="eager"
                   />
                 ) : (
                   report.mediaArchivedAt && (

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Archive,
   CheckCircle2,
@@ -25,6 +25,7 @@ import {
 import { isClosedPetStatus } from '../constants/pets';
 import { isPetPostExpired } from '../services/petService';
 import { PetPost } from '../types/report';
+import { ResilientImage } from './ResilientImage';
 import { UserAvatar } from './UserAvatar';
 import { VerifiedBadgePill } from './VerifiedBadgePill';
 import { useLiveVerifiedBadge } from '../hooks/useLiveVerifiedBadge';
@@ -44,8 +45,6 @@ export const PetPostCard: React.FC<PetPostCardProps> = ({
   onToggleSupport,
   onOpenDetail,
 }) => {
-  const [imageError, setImageError] = useState(false);
-
   const isClosed = isClosedPetStatus(post.status);
   const supportCount = post.supportCount ?? 0;
   const shareCount = post.shareCount ?? 0;
@@ -91,82 +90,93 @@ export const PetPostCard: React.FC<PetPostCardProps> = ({
   return (
     <article className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden flex flex-col justify-between transition-shadow duration-150 hover:shadow-md hover:shadow-slate-900/5">
       <div>
+        {/* Author header */}
+        <button
+          type="button"
+          onClick={() => onOpenDetail(post)}
+          className="w-full text-left px-4 py-3 flex items-center justify-between gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-inset"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <UserAvatar src={post.authorPhotoUrl} name={authorDisplayName} size="sm" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="text-xs font-semibold text-slate-900 truncate leading-tight">
+                  {authorDisplayName}
+                </p>
+                {liveAuthorBadge.isOfficial && (
+                  <VerifiedBadgePill
+                    badgeType={liveAuthorBadge.badgeType}
+                    label={liveAuthorBadge.label}
+                    size="xs"
+                  />
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
+                {formatDateBR(post.createdAt)}
+                {post.editedAt ? ' · Editado' : ''}
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${typeMeta.badgeClass}`}
+          >
+            {post.postType === 'adoption' ? (
+              <HeartHandshake size={12} className="shrink-0" />
+            ) : (
+              <Siren size={12} className="shrink-0" />
+            )}
+            <span>{typeMeta.shortLabel}</span>
+          </span>
+        </button>
+
+        {/* Animal Photo */}
+        <div className="relative bg-slate-100">
+          {post.photoUrl ? (
+            <ResilientImage
+              src={post.photoUrl}
+              alt={post.title}
+              containerClassName="relative w-full aspect-[4/3]"
+              className="w-full h-full object-cover bg-slate-100"
+              ariaLabel={`Abrir detalhes e foto de ${post.title}`}
+              onImageClick={() => onOpenDetail(post)}
+            />
+          ) : post.mediaArchivedAt ? (
+            <button
+              type="button"
+              onClick={() => onOpenDetail(post)}
+              className="w-full aspect-[4/3] bg-slate-100 flex flex-col items-center justify-center gap-1.5 text-slate-400 px-4 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-inset"
+            >
+              <Archive size={28} className="text-slate-400" />
+              <span className="text-xs font-medium text-slate-500">
+                Foto arquivada após conclusão
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenDetail(post)}
+              className="w-full aspect-[4/3] bg-slate-100 flex flex-col items-center justify-center gap-2 text-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-inset"
+            >
+              <PawPrint size={32} />
+              <span className="text-xs font-medium text-slate-500">Sem foto disponível</span>
+            </button>
+          )}
+
+          {expired && (
+            <span className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-[11px] font-semibold">
+              <Clock size={12} />
+              <span>Aguardando renovação</span>
+            </span>
+          )}
+        </div>
+
+        {/* Card Body */}
         <button
           type="button"
           onClick={() => onOpenDetail(post)}
           className="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-inset"
         >
-          {/* Author header */}
-          <div className="px-4 py-3 flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <UserAvatar src={post.authorPhotoUrl} name={authorDisplayName} size="sm" />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <p className="text-xs font-semibold text-slate-900 truncate leading-tight">
-                    {authorDisplayName}
-                  </p>
-                  {liveAuthorBadge.isOfficial && (
-                    <VerifiedBadgePill
-                      badgeType={liveAuthorBadge.badgeType}
-                      label={liveAuthorBadge.label}
-                      size="xs"
-                    />
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
-                  {formatDateBR(post.createdAt)}
-                  {post.editedAt ? ' · Editado' : ''}
-                </p>
-              </div>
-            </div>
-
-            <span
-              className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${typeMeta.badgeClass}`}
-            >
-              {post.postType === 'adoption' ? (
-                <HeartHandshake size={12} className="shrink-0" />
-              ) : (
-                <Siren size={12} className="shrink-0" />
-              )}
-              <span>{typeMeta.shortLabel}</span>
-            </span>
-          </div>
-
-          {/* Animal Photo */}
-          <div className="relative bg-slate-100">
-            {post.photoUrl && !imageError ? (
-              <img
-                src={post.photoUrl}
-                alt={post.title}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                onError={() => setImageError(true)}
-                className="w-full aspect-[4/3] object-cover bg-slate-100"
-              />
-            ) : !post.photoUrl && post.mediaArchivedAt ? (
-              <div className="w-full aspect-[4/3] bg-slate-100 flex flex-col items-center justify-center gap-1.5 text-slate-400 px-4 text-center">
-                <Archive size={28} className="text-slate-400" />
-                <span className="text-xs font-medium text-slate-500">
-                  Foto arquivada após conclusão
-                </span>
-              </div>
-            ) : (
-              <div className="w-full aspect-[4/3] bg-slate-100 flex flex-col items-center justify-center gap-2 text-slate-400">
-                <PawPrint size={32} />
-                <span className="text-xs font-medium text-slate-500">Sem foto disponível</span>
-              </div>
-            )}
-
-            {expired && (
-              <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950/80 text-white text-[11px] font-semibold">
-                <Clock size={12} />
-                <span>Aguardando renovação</span>
-              </span>
-            )}
-          </div>
-
-          {/* Card Body */}
           <div className="p-4 pb-3 space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
               <span className="font-medium text-slate-700 truncate">{profileLine}</span>

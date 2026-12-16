@@ -65,7 +65,8 @@ export default defineConfig(() => {
           navigateFallback: null,
           runtimeCaching: [
             {
-              urlPattern: ({ request }) => request.mode === 'navigate',
+              urlPattern: ({ request, url }) =>
+                request.mode === 'navigate' && !/^\/(r|p|m)\//.test(url.pathname),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'app-pages-cache',
@@ -117,6 +118,20 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: /^https:\/\/firebasestorage\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'firebase-storage-images-cache',
+                expiration: {
+                  maxEntries: 150,
+                  maxAgeSeconds: 60 * 60 * 24 * 14,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
         devOptions: {
@@ -145,7 +160,11 @@ export default defineConfig(() => {
       {
         name: 'rewrite-public-og-origin',
         transformIndexHtml(html) {
-          const configured = (process.env.VITE_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+          const configured = (
+            process.env.VITE_PUBLIC_APP_URL || 'https://olhonarua.app.br'
+          )
+            .trim()
+            .replace(/\/+$/, '');
           if (!configured) return html;
           return html
             .replaceAll('content="/og-share.jpg"', `content="${configured}/og-share.jpg"`)

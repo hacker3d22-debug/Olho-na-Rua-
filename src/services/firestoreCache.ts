@@ -22,7 +22,10 @@ interface CacheEnvelope<T> {
 const CACHE_VERSION = 1;
 const PREFIX = 'olhonarua_cache_v1_';
 
-function safeReadEnvelope<T>(key: string, ignoreExpiry = false): T | null {
+function safeReadEnvelopeWithMeta<T>(
+  key: string,
+  allowStale = false
+): { data: T; cachedAt: number; isFresh: boolean } | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(`${PREFIX}${key}`);
@@ -31,28 +34,57 @@ function safeReadEnvelope<T>(key: string, ignoreExpiry = false): T | null {
     if (!parsed || parsed.v !== CACHE_VERSION || parsed.data === undefined) {
       return null;
     }
-    if (!ignoreExpiry && parsed.expiresAt > 0 && parsed.expiresAt < Date.now()) {
+    const isFresh = !(parsed.expiresAt > 0 && parsed.expiresAt < Date.now());
+    if (!allowStale && !isFresh) {
       return null;
     }
-    return parsed.data;
+    return {
+      data: parsed.data,
+      cachedAt: typeof parsed.cachedAt === 'number' ? parsed.cachedAt : 0,
+      isFresh,
+    };
   } catch {
     return null;
   }
 }
 
-function safeWriteEnvelope<T>(key: string, data: T, ttlMs: number): void {
+function safeReadEnvelope<T>(key: string, ignoreExpiry = false): T | null {
+  const result = safeReadEnvelopeWithMeta<T>(key, ignoreExpiry);
+  return result ? result.data : null;
+}
+
+const MAX_CACHED_DATA_URL_BYTES = 1_800_000;
+
+function safeWriteEnvelope<T>(
+  key: string,
+  data: T,
+  ttlMs: number,
+  getQuotaFallbackData?: () => T
+): void {
   if (typeof window === 'undefined') return;
+  const now = Date.now();
+  const expiresAt = ttlMs > 0 ? now + ttlMs : 0;
   try {
-    const now = Date.now();
     const envelope: CacheEnvelope<T> = {
       v: CACHE_VERSION,
       cachedAt: now,
-      expiresAt: ttlMs > 0 ? now + ttlMs : 0,
+      expiresAt,
       data,
     };
     window.localStorage.setItem(`${PREFIX}${key}`, JSON.stringify(envelope));
   } catch {
-    // Ignore localStorage quota exceeded or private browsing restrictions
+    if (!getQuotaFallbackData) return;
+    try {
+      const fallbackEnvelope: CacheEnvelope<T> = {
+        v: CACHE_VERSION,
+        cachedAt: now,
+        expiresAt,
+        data: getQuotaFallbackData(),
+      };
+      window.localStorage.setItem(`${PREFIX}${key}`, JSON.stringify(fallbackEnvelope));
+    } catch {
+      // Ignore persistent localStorage quota exceeded or private browsing restrictions
+    }
   }
 }
 
@@ -65,46 +97,95 @@ function safeRemove(key: string): void {
   }
 }
 
-function compactReportForStorage(report: CivicReport): CivicReport {
+function getDataUrlBytes(url?: string): number {
+  return url && url.startsWith('data:') ? url.length : 0;
+}
+
+function compactReportForStorage(
+  report: CivicReport,
+  allowDataUrls = false
+): CivicReport {
+  const keepUrl = (url?: string): string | undefined => {
+    if (!url) return undefined;
+    if (!url.startsWith('data:') || allowDataUrls) return url;
+    return undefined;
+  };
+
   return {
     ...report,
-    // Keep only non-huge URLs in persistent cache to protect 5MB localStorage budget
-    photoUrl:
-      report.photoUrl && !report.photoUrl.startsWith('data:')
-        ? report.photoUrl
-        : undefined,
-    authorPhotoUrl:
-      report.authorPhotoUrl && !report.authorPhotoUrl.startsWith('data:')
-        ? report.authorPhotoUrl
-        : undefined,
+    photoUrl: keepUrl(report.photoUrl),
+    authorPhotoUrl: keepUrl(report.authorPhotoUrl),
     comments: Array.isArray(report.comments) ? report.comments.slice(0, 5) : [],
     resolution: report.resolution
       ? {
           ...report.resolution,
-          photoUrl:
-            report.resolution.photoUrl && !report.resolution.photoUrl.startsWith('data:')
-              ? report.resolution.photoUrl
-              : undefined,
+          photoUrl: keepUrl(report.resolution.photoUrl),
         }
       : undefined,
   };
 }
 
-function compactPetForStorage(post: PetPost): PetPost {
+function compactReportsListForStorage(
+  reports: CivicReport[],
+  maxItems: number,
+  maxDataBytes = MAX_CACHED_DATA_URL_BYTES
+): CivicReport[] {
+  let usedDataBytes = 0;
+  return reports.slice(0, maxItems).map((report) => {
+    const itemDataBytes =
+      getDataUrlBytes(report.photoUrl) +
+      getDataUrlBytes(report.authorPhotoUrl) +
+      getDataUrlBytes(report.resolution?.photoUrl);
+
+    const allowDataUrls =
+      itemDataBytes === 0 || usedDataBytes + itemDataBytes <= maxDataBytes;
+    if (allowDataUrls) {
+      usedDataBytes += itemDataBytes;
+    }
+    return compactReportForStorage(report, allowDataUrls);
+  });
+}
+
+function compactPetForStorage(post: PetPost, allowDataUrls = false): PetPost {
+  const keepPhoto =
+    post.photoUrl && (!post.photoUrl.startsWith('data:') || allowDataUrls)
+      ? post.photoUrl
+      : '';
+  const keepAuthor =
+    post.authorPhotoUrl &&
+    (!post.authorPhotoUrl.startsWith('data:') || allowDataUrls)
+      ? post.authorPhotoUrl
+      : undefined;
+
   return {
     ...post,
-    photoUrl:
-      post.photoUrl && !post.photoUrl.startsWith('data:') ? post.photoUrl : '',
-    authorPhotoUrl:
-      post.authorPhotoUrl && !post.authorPhotoUrl.startsWith('data:')
-        ? post.authorPhotoUrl
-        : undefined,
+    photoUrl: keepPhoto,
+    authorPhotoUrl: keepAuthor,
     comments: Array.isArray(post.comments) ? post.comments.slice(0, 5) : [],
   };
 }
 
+function compactPetPostsListForStorage(
+  posts: PetPost[],
+  maxItems: number,
+  maxDataBytes = MAX_CACHED_DATA_URL_BYTES
+): PetPost[] {
+  let usedDataBytes = 0;
+  return posts.slice(0, maxItems).map((post) => {
+    const itemDataBytes =
+      getDataUrlBytes(post.photoUrl) + getDataUrlBytes(post.authorPhotoUrl);
+    const allowDataUrls =
+      itemDataBytes === 0 || usedDataBytes + itemDataBytes <= maxDataBytes;
+    if (allowDataUrls) {
+      usedDataBytes += itemDataBytes;
+    }
+    return compactPetForStorage(post, allowDataUrls);
+  });
+}
+
 export const CACHE_TTLS = {
-  CITY_REPORTS_MS: 3 * 60_000,
+  CITY_REPORTS_MS: 5 * 60_000,
+  CITY_PETS_MS: 5 * 60_000,
   MAP_VIEWPORT_MS: 3 * 60_000,
   USER_PROFILE_SYNC_MS: 20 * 60_000,
   USER_CONFIRMED_IDS_MS: 10 * 60_000,
@@ -119,6 +200,23 @@ export const CACHE_TTLS = {
 
 export const firestoreCache = {
   // Real city reports (NEVER store seed reports here!)
+  readCityReportsWithMeta(
+    cityId: string,
+    scope: 'open' | 'resolved',
+    allowStale = true
+  ): { reports: CivicReport[]; cachedAt: number; isFresh: boolean } | null {
+    const res = safeReadEnvelopeWithMeta<CivicReport[]>(
+      `reports_${cityId}_${scope}`,
+      allowStale
+    );
+    if (!res || !Array.isArray(res.data)) return null;
+    return {
+      reports: res.data.filter((r) => !r.isSeed),
+      cachedAt: res.cachedAt,
+      isFresh: res.isFresh,
+    };
+  },
+
   readCityReports(
     cityId: string,
     scope: 'open' | 'resolved',
@@ -138,8 +236,40 @@ export const firestoreCache = {
     if (realOnly.length === 0) return;
     safeWriteEnvelope(
       `reports_${cityId}_${scope}`,
-      realOnly.map(compactReportForStorage),
-      CACHE_TTLS.CITY_REPORTS_MS
+      compactReportsListForStorage(realOnly, 60),
+      CACHE_TTLS.CITY_REPORTS_MS,
+      () => compactReportsListForStorage(realOnly, 60, 0)
+    );
+  },
+
+  // Real city pet posts (Causa Animal)
+  readCityPetPostsWithMeta(
+    cityId: string,
+    allowStale = true
+  ): { posts: PetPost[]; cachedAt: number; isFresh: boolean } | null {
+    const res = safeReadEnvelopeWithMeta<PetPost[]>(`pets_${cityId}`, allowStale);
+    if (!res || !Array.isArray(res.data)) return null;
+    return {
+      posts: res.data.filter((p) => !p.retentionArchived),
+      cachedAt: res.cachedAt,
+      isFresh: res.isFresh,
+    };
+  },
+
+  readCityPetPosts(cityId: string, allowStale = true): PetPost[] | null {
+    const list = safeReadEnvelope<PetPost[]>(`pets_${cityId}`, allowStale);
+    if (!Array.isArray(list)) return null;
+    return list.filter((p) => !p.retentionArchived);
+  },
+
+  writeCityPetPosts(cityId: string, posts: PetPost[]): void {
+    const clean = posts.filter((p) => !p.retentionArchived).slice(0, 60);
+    if (clean.length === 0) return;
+    safeWriteEnvelope(
+      `pets_${cityId}`,
+      compactPetPostsListForStorage(clean, 60),
+      CACHE_TTLS.CITY_PETS_MS,
+      () => compactPetPostsListForStorage(clean, 60, 0)
     );
   },
 
@@ -150,8 +280,13 @@ export const firestoreCache = {
   },
 
   writeViewportReports(cacheKey: string, reports: CivicReport[]): void {
-    const compact = reports.filter((r) => !r.isSeed).slice(0, 80).map(compactReportForStorage);
-    safeWriteEnvelope(`viewport_${cacheKey}`, compact, CACHE_TTLS.MAP_VIEWPORT_MS);
+    const realOnly = reports.filter((r) => !r.isSeed).slice(0, 80);
+    safeWriteEnvelope(
+      `viewport_${cacheKey}`,
+      compactReportsListForStorage(realOnly, 80, 600_000),
+      CACHE_TTLS.MAP_VIEWPORT_MS,
+      () => compactReportsListForStorage(realOnly, 80, 0)
+    );
   },
 
   // User confirmations & pet supports
@@ -278,10 +413,12 @@ export const firestoreCache = {
   },
 
   writeAuthoredReports(uid: string, reports: CivicReport[]): void {
+    const clean = reports.filter((r) => !r.isSeed).slice(0, 40);
     safeWriteEnvelope(
       `authored_reports_${uid}`,
-      reports.slice(0, 40).map(compactReportForStorage),
-      CACHE_TTLS.PROFILE_ACTIVITY_MS
+      compactReportsListForStorage(clean, 40, 600_000),
+      CACHE_TTLS.PROFILE_ACTIVITY_MS,
+      () => compactReportsListForStorage(clean, 40, 0)
     );
   },
 
@@ -291,10 +428,12 @@ export const firestoreCache = {
   },
 
   writeAuthoredPets(uid: string, posts: PetPost[]): void {
+    const clean = posts.slice(0, 40);
     safeWriteEnvelope(
       `authored_pets_${uid}`,
-      posts.slice(0, 40).map(compactPetForStorage),
-      CACHE_TTLS.PROFILE_ACTIVITY_MS
+      compactPetPostsListForStorage(clean, 40, 600_000),
+      CACHE_TTLS.PROFILE_ACTIVITY_MS,
+      () => compactPetPostsListForStorage(clean, 40, 0)
     );
   },
 

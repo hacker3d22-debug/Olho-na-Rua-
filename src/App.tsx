@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
+import { DocumentData, QueryDocumentSnapshot, Unsubscribe } from 'firebase/firestore';
 import {
   AlertTriangle,
   BarChart3,
@@ -73,6 +73,7 @@ import {
   getFriendlyErrorMessage,
   hasPushVapidKey,
 } from './services/firebase';
+import { firestoreCache } from './services/firestoreCache';
 import {
   isFirestoreBlocked,
   resetFirestoreCircuitBreaker,
@@ -327,6 +328,8 @@ export default function App() {
   const CLOUD_FEED_PAGE_SIZE = 20;
   const [cloudReports, setCloudReports] = useState<CivicReport[]>([]);
   const [extraCloudReports, setExtraCloudReports] = useState<CivicReport[]>([]);
+  const [pendingNewReports, setPendingNewReports] = useState<CivicReport[]>([]);
+  const [pinnedNewReportIds, setPinnedNewReportIds] = useState<string[]>([]);
   const [lastReportCursor, setLastReportCursor] =
     useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [hasMoreCloudReports, setHasMoreCloudReports] = useState(false);
@@ -350,10 +353,11 @@ export default function App() {
   const [isResolvedInitialLoaded, setIsResolvedInitialLoaded] = useState(false);
   const [resolvedLoadMoreError, setResolvedLoadMoreError] = useState<string | null>(null);
 
-  // Causa Animal (Pets) state (lazy real-time subscription + cursor pagination)
+  // Causa Animal (Pets) state (cache-first + delta listener + cursor pagination)
   const [hasActivatedPetsForCity, setHasActivatedPetsForCity] = useState(false);
   const [petPosts, setPetPosts] = useState<PetPost[]>([]);
   const [extraPetPosts, setExtraPetPosts] = useState<PetPost[]>([]);
+  const [pendingNewPetPosts, setPendingNewPetPosts] = useState<PetPost[]>([]);
   const [lastPetCursor, setLastPetCursor] =
     useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [hasMorePetPosts, setHasMorePetPosts] = useState(false);
@@ -465,12 +469,15 @@ export default function App() {
   if (initialDeepLinkRef.current === null) {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
+      const pathMatch = window.location.pathname.match(/^\/(r|p)\/([^/?#]+)/);
+      const pathReportId = pathMatch?.[1] === 'r' ? decodeURIComponent(pathMatch[2]).trim() : '';
+      const pathPetId = pathMatch?.[1] === 'p' ? decodeURIComponent(pathMatch[2]).trim() : '';
       const rawRef = normalizeAffiliateCode(params.get('ref') || '');
       const validRef = isValidAffiliateCodeFormat(rawRef) ? savePendingReferralCode(rawRef) : '';
       initialDeepLinkRef.current = {
         cityId: (params.get('city') || '').trim(),
-        reportId: (params.get('report') || '').trim(),
-        petPostId: (params.get('pet') || '').trim(),
+        reportId: (params.get('report') || pathReportId).trim(),
+        petPostId: (params.get('pet') || pathPetId).trim(),
         refCode: validRef,
       };
     } else {
@@ -658,9 +665,18 @@ export default function App() {
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const notifPrefsRef = useRef(currentUser?.notificationPrefs);
   const allReportsRef = useRef<CivicReport[]>([]);
+  const cloudReportsRef = useRef<CivicReport[]>([]);
+  cloudReportsRef.current = cloudReports;
+  const extraCloudReportsListRef = useRef<CivicReport[]>([]);
+  extraCloudReportsListRef.current = extraCloudReports;
+  const petPostsRef = useRef<PetPost[]>([]);
+  petPostsRef.current = petPosts;
+  const extraPetPostsListRef = useRef<PetPost[]>([]);
+  extraPetPostsListRef.current = extraPetPosts;
   const isAdminModalOpenRef = useRef<boolean>(false);
   isAdminModalOpenRef.current = isAdminModalOpen;
   const recentlySelfCreatedReportIdsRef = useRef<Map<string, number>>(new Map());
+  const recentlySelfCreatedPetIdsRef = useRef<Map<string, number>>(new Map());
   const recentlySelfResolvedReportIdsRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
@@ -1018,15 +1034,31 @@ export default function App() {
 
   const prevCityForFeedRef = useRef<string | null>(null);
 
-  // Open read-only real-time subscription to Firestore latest OPEN reports (limit 20) filtered by selected city
+  const getNewestCreatedAtIso = (items: Array<{ createdAt: string }>): string => {
+    let bestMs = 0;
+    let bestIso = '';
+    for (const item of items) {
+      const ms = Date.parse(item.createdAt);
+      if (Number.isFinite(ms) && ms > bestMs) {
+        bestMs = ms;
+        bestIso = item.createdAt;
+      }
+    }
+    return bestIso || new Date().toISOString();
+  };
+
+  // Cache-first OPEN reports loader + delta-only new-post listener (avoids re-downloading 20 docs on re-entry)
   useEffect(() => {
-    const isCityChanged = prevCityForFeedRef.current !== selectedCity.id;
-    prevCityForFeedRef.current = selectedCity.id;
+    const targetCityId = selectedCity.id;
+    const isCityChanged = prevCityForFeedRef.current !== targetCityId;
+    prevCityForFeedRef.current = targetCityId;
 
     if (isCityChanged) {
       extraCloudReportsRef.current = false;
       setCloudReports([]);
       setExtraCloudReports([]);
+      setPendingNewReports([]);
+      setPinnedNewReportIds([]);
       setLastReportCursor(null);
       setHasMoreCloudReports(false);
       setIsLoadingMoreReports(false);
@@ -1048,6 +1080,7 @@ export default function App() {
       extraPetPostsRef.current = false;
       setPetPosts([]);
       setExtraPetPosts([]);
+      setPendingNewPetPosts([]);
       setLastPetCursor(null);
       setHasMorePetPosts(false);
       setIsLoadingMorePets(false);
@@ -1056,23 +1089,188 @@ export default function App() {
       setHasActivatedPetsForCity(isPetsModeActiveRef.current);
     }
 
-    const unsubscribe = storageService.subscribeToCloudReports(
-      selectedCity.id,
-      (pageUpdate) => {
-        setCloudReports(pageUpdate.reports);
-        setIsCloudInitialLoaded(true);
-        setHasCloudOpenError(Boolean(pageUpdate.hasError));
-        setLastReportCursor((prev) => (extraCloudReportsRef.current ? prev : pageUpdate.lastDoc));
-        setHasMoreCloudReports((prev) =>
-          extraCloudReportsRef.current ? prev : pageUpdate.hasMore
+    let cancelled = false;
+    let deltaUnsub: Unsubscribe = () => undefined;
+
+    const handleIncomingDeltaReports = (incoming: CivicReport[]) => {
+      if (cancelled || selectedCityRef.current.id !== targetCityId) return;
+      const now = Date.now();
+      const existingIds = new Set<string>([
+        ...cloudReportsRef.current.map((r) => r.id),
+        ...extraCloudReportsListRef.current.map((r) => r.id),
+      ]);
+
+      const selfCreated: CivicReport[] = [];
+      const othersNew: CivicReport[] = [];
+
+      for (const report of incoming) {
+        if (report.cityId !== targetCityId || existingIds.has(report.id)) continue;
+        const selfExpiry = recentlySelfCreatedReportIdsRef.current.get(report.id);
+        if (selfExpiry && selfExpiry > now) {
+          selfCreated.push(report);
+        } else {
+          othersNew.push(report);
+        }
+      }
+
+      if (selfCreated.length > 0) {
+        setCloudReports((prev) => {
+          const map = new Map<string, CivicReport>();
+          for (const item of [...selfCreated, ...prev]) {
+            if (!map.has(item.id)) map.set(item.id, item);
+          }
+          const next = Array.from(map.values());
+          firestoreCache.writeCityReports(targetCityId, 'open', next);
+          return next;
+        });
+        setPinnedNewReportIds((prev) => {
+          const merged = new Set([...selfCreated.map((r) => r.id), ...prev]);
+          return Array.from(merged);
+        });
+      }
+
+      if (othersNew.length > 0) {
+        setPendingNewReports((prev) => {
+          const map = new Map<string, CivicReport>();
+          for (const item of [...othersNew, ...prev]) {
+            if (!existingIds.has(item.id) && !map.has(item.id)) {
+              map.set(item.id, item);
+            }
+          }
+          return Array.from(map.values()).sort(
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          );
+        });
+      }
+    };
+
+    const cachedEntry = storageService.getCachedCityReports(targetCityId, 'open');
+
+    if (cachedEntry && cachedEntry.reports.length > 0) {
+      setCloudReports(cachedEntry.reports);
+      setIsCloudInitialLoaded(true);
+      setHasCloudOpenError(false);
+      setHasMoreCloudReports((prev) =>
+        extraCloudReportsRef.current ? prev : cachedEntry.reports.length >= CLOUD_FEED_PAGE_SIZE
+      );
+
+      const latestCachedIso = getNewestCreatedAtIso(cachedEntry.reports);
+      const latestCachedMs = Date.parse(latestCachedIso);
+      const cachedIds = new Set(cachedEntry.reports.map((r) => r.id));
+
+      if (cachedEntry.isFresh && firestoreRetryTick === 0) {
+        // Fresh cache: do 0 initial list reads; only listen for posts newer than cache!
+        deltaUnsub = storageService.subscribeToNewCloudReportsSince(
+          targetCityId,
+          latestCachedIso,
+          'open',
+          handleIncomingDeltaReports
         );
-      },
-      CLOUD_FEED_PAGE_SIZE,
-      'open'
-    );
+      } else {
+        // Stale cache (>= 5 min): show cached feed immediately while silently revalidating existing docs
+        void storageService
+          .fetchInitialCloudReportsPage(targetCityId, CLOUD_FEED_PAGE_SIZE, 'open')
+          .then((pageUpdate) => {
+            if (cancelled || selectedCityRef.current.id !== targetCityId) return;
+            setHasCloudOpenError(Boolean(pageUpdate.hasError));
+
+            if (!pageUpdate.hasError && pageUpdate.reports.length > 0) {
+              const now = Date.now();
+              const brandNewOthers: CivicReport[] = [];
+              const refreshedExisting: CivicReport[] = [];
+
+              for (const item of pageUpdate.reports) {
+                const itemMs = Date.parse(item.createdAt);
+                const selfExpiry = recentlySelfCreatedReportIdsRef.current.get(item.id);
+                const isSelf = Boolean(selfExpiry && selfExpiry > now);
+                if (
+                  !cachedIds.has(item.id) &&
+                  Number.isFinite(itemMs) &&
+                  Number.isFinite(latestCachedMs) &&
+                  itemMs > latestCachedMs &&
+                  !isSelf
+                ) {
+                  brandNewOthers.push(item);
+                } else {
+                  refreshedExisting.push(item);
+                }
+              }
+
+              if (refreshedExisting.length > 0) {
+                setCloudReports(refreshedExisting);
+                firestoreCache.writeCityReports(targetCityId, 'open', refreshedExisting);
+              }
+              setLastReportCursor((prev) =>
+                extraCloudReportsRef.current ? prev : pageUpdate.lastDoc
+              );
+              setHasMoreCloudReports((prev) =>
+                extraCloudReportsRef.current ? prev : pageUpdate.hasMore
+              );
+
+              if (brandNewOthers.length > 0) {
+                setPendingNewReports((prev) => {
+                  const map = new Map<string, CivicReport>();
+                  for (const item of [...brandNewOthers, ...prev]) {
+                    if (!map.has(item.id)) map.set(item.id, item);
+                  }
+                  return Array.from(map.values()).sort(
+                    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+                  );
+                });
+              }
+
+              const nextDeltaSince = getNewestCreatedAtIso([
+                ...brandNewOthers,
+                ...refreshedExisting,
+              ]);
+              deltaUnsub = storageService.subscribeToNewCloudReportsSince(
+                targetCityId,
+                nextDeltaSince,
+                'open',
+                handleIncomingDeltaReports
+              );
+            } else {
+              deltaUnsub = storageService.subscribeToNewCloudReportsSince(
+                targetCityId,
+                latestCachedIso,
+                'open',
+                handleIncomingDeltaReports
+              );
+            }
+          });
+      }
+    } else {
+      // Cold start for this city (no cache yet): run single bounded getDocs + attach delta-only listener
+      void storageService
+        .fetchInitialCloudReportsPage(targetCityId, CLOUD_FEED_PAGE_SIZE, 'open')
+        .then((pageUpdate) => {
+          if (cancelled || selectedCityRef.current.id !== targetCityId) return;
+          setCloudReports(pageUpdate.reports);
+          setIsCloudInitialLoaded(true);
+          setHasCloudOpenError(Boolean(pageUpdate.hasError));
+          setLastReportCursor((prev) =>
+            extraCloudReportsRef.current ? prev : pageUpdate.lastDoc
+          );
+          setHasMoreCloudReports((prev) =>
+            extraCloudReportsRef.current ? prev : pageUpdate.hasMore
+          );
+
+          const sinceIso =
+            pageUpdate.reports.length > 0
+              ? getNewestCreatedAtIso(pageUpdate.reports)
+              : new Date().toISOString();
+          deltaUnsub = storageService.subscribeToNewCloudReportsSince(
+            targetCityId,
+            sinceIso,
+            'open',
+            handleIncomingDeltaReports
+          );
+        });
+    }
 
     return () => {
-      unsubscribe();
+      cancelled = true;
+      deltaUnsub();
     };
   }, [selectedCity.id, firestoreRetryTick]);
 
@@ -1123,43 +1321,284 @@ export default function App() {
     return () => unsubscribe();
   }, [selectedCity.id, hasActivatedResolvedForCity, firestoreRetryTick]);
 
-  // Lazy real-time subscription for Causa Animal (only activated when user opens Pets tab or Stats without aggregated pet_city_stats)
+  // Lazy cache-first loader + delta-only listener for Causa Animal (Pets)
   useEffect(() => {
     if (!hasActivatedPetsForCity) return;
 
-    const unsubscribePets = petService.subscribeToCityPetPosts(
-      selectedCity.id,
-      { postType: 'all', status: 'all', pageSize: CLOUD_FEED_PAGE_SIZE },
-      (pageUpdate) => {
-        setPetPosts(pageUpdate.posts);
-        setIsPetsInitialLoaded(true);
-        setLastPetCursor((prev) => (extraPetPostsRef.current ? prev : pageUpdate.lastDoc));
-        setHasMorePetPosts((prev) => (extraPetPostsRef.current ? prev : pageUpdate.hasMore));
-      },
-      () => {
-        setIsPetsInitialLoaded(true);
+    const targetCityId = selectedCity.id;
+    let cancelled = false;
+    let deltaUnsub: Unsubscribe = () => undefined;
+
+    const handleIncomingDeltaPets = (incoming: PetPost[]) => {
+      if (cancelled || selectedCityRef.current.id !== targetCityId) return;
+      const now = Date.now();
+      const existingIds = new Set<string>([
+        ...petPostsRef.current.map((p) => p.id),
+        ...extraPetPostsListRef.current.map((p) => p.id),
+      ]);
+
+      const selfCreated: PetPost[] = [];
+      const othersNew: PetPost[] = [];
+
+      for (const post of incoming) {
+        if (post.cityId !== targetCityId || existingIds.has(post.id)) continue;
+        const selfExpiry = recentlySelfCreatedPetIdsRef.current.get(post.id);
+        if (selfExpiry && selfExpiry > now) {
+          selfCreated.push(post);
+        } else {
+          othersNew.push(post);
+        }
       }
-    );
-    return () => unsubscribePets();
+
+      if (selfCreated.length > 0) {
+        setPetPosts((prev) => {
+          const map = new Map<string, PetPost>();
+          for (const item of [...selfCreated, ...prev]) {
+            if (!map.has(item.id)) map.set(item.id, item);
+          }
+          const next = Array.from(map.values());
+          firestoreCache.writeCityPetPosts(targetCityId, next);
+          return next;
+        });
+      }
+
+      if (othersNew.length > 0) {
+        setPendingNewPetPosts((prev) => {
+          const map = new Map<string, PetPost>();
+          for (const item of [...othersNew, ...prev]) {
+            if (!existingIds.has(item.id) && !map.has(item.id)) {
+              map.set(item.id, item);
+            }
+          }
+          return Array.from(map.values()).sort(
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          );
+        });
+      }
+    };
+
+    const cachedEntry = petService.getCachedCityPetPosts(targetCityId);
+    if (cachedEntry && cachedEntry.posts.length > 0) {
+      setPetPosts(cachedEntry.posts);
+      setIsPetsInitialLoaded(true);
+      setHasMorePetPosts((prev) =>
+        extraPetPostsRef.current ? prev : cachedEntry.posts.length >= CLOUD_FEED_PAGE_SIZE
+      );
+
+      const latestCachedIso = getNewestCreatedAtIso(cachedEntry.posts);
+      const latestCachedMs = Date.parse(latestCachedIso);
+      const cachedIds = new Set(cachedEntry.posts.map((p) => p.id));
+
+      if (cachedEntry.isFresh && firestoreRetryTick === 0) {
+        deltaUnsub = petService.subscribeToNewPetPostsSince(
+          targetCityId,
+          latestCachedIso,
+          handleIncomingDeltaPets
+        );
+      } else {
+        void petService
+          .fetchInitialCityPetPostsPage(targetCityId, {
+            postType: 'all',
+            status: 'all',
+            pageSize: CLOUD_FEED_PAGE_SIZE,
+          })
+          .then((pageUpdate) => {
+            if (cancelled || selectedCityRef.current.id !== targetCityId) return;
+            if (pageUpdate.posts.length > 0) {
+              const now = Date.now();
+              const brandNewOthers: PetPost[] = [];
+              const refreshedExisting: PetPost[] = [];
+
+              for (const item of pageUpdate.posts) {
+                const itemMs = Date.parse(item.createdAt);
+                const selfExpiry = recentlySelfCreatedPetIdsRef.current.get(item.id);
+                const isSelf = Boolean(selfExpiry && selfExpiry > now);
+                if (
+                  !cachedIds.has(item.id) &&
+                  Number.isFinite(itemMs) &&
+                  Number.isFinite(latestCachedMs) &&
+                  itemMs > latestCachedMs &&
+                  !isSelf
+                ) {
+                  brandNewOthers.push(item);
+                } else {
+                  refreshedExisting.push(item);
+                }
+              }
+
+              if (refreshedExisting.length > 0) {
+                setPetPosts(refreshedExisting);
+                firestoreCache.writeCityPetPosts(targetCityId, refreshedExisting);
+              }
+              setLastPetCursor((prev) =>
+                extraPetPostsRef.current ? prev : pageUpdate.lastDoc
+              );
+              setHasMorePetPosts((prev) =>
+                extraPetPostsRef.current ? prev : pageUpdate.hasMore
+              );
+
+              if (brandNewOthers.length > 0) {
+                setPendingNewPetPosts((prev) => {
+                  const map = new Map<string, PetPost>();
+                  for (const item of [...brandNewOthers, ...prev]) {
+                    if (!map.has(item.id)) map.set(item.id, item);
+                  }
+                  return Array.from(map.values()).sort(
+                    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+                  );
+                });
+              }
+
+              const nextDeltaSince = getNewestCreatedAtIso([
+                ...brandNewOthers,
+                ...refreshedExisting,
+              ]);
+              deltaUnsub = petService.subscribeToNewPetPostsSince(
+                targetCityId,
+                nextDeltaSince,
+                handleIncomingDeltaPets
+              );
+            } else {
+              deltaUnsub = petService.subscribeToNewPetPostsSince(
+                targetCityId,
+                latestCachedIso,
+                handleIncomingDeltaPets
+              );
+            }
+          })
+          .catch(() => {
+            deltaUnsub = petService.subscribeToNewPetPostsSince(
+              targetCityId,
+              latestCachedIso,
+              handleIncomingDeltaPets
+            );
+          });
+      }
+    } else {
+      void petService
+        .fetchInitialCityPetPostsPage(targetCityId, {
+          postType: 'all',
+          status: 'all',
+          pageSize: CLOUD_FEED_PAGE_SIZE,
+        })
+        .then((pageUpdate) => {
+          if (cancelled || selectedCityRef.current.id !== targetCityId) return;
+          setPetPosts(pageUpdate.posts);
+          setIsPetsInitialLoaded(true);
+          setLastPetCursor((prev) =>
+            extraPetPostsRef.current ? prev : pageUpdate.lastDoc
+          );
+          setHasMorePetPosts((prev) =>
+            extraPetPostsRef.current ? prev : pageUpdate.hasMore
+          );
+
+          const sinceIso =
+            pageUpdate.posts.length > 0
+              ? getNewestCreatedAtIso(pageUpdate.posts)
+              : new Date().toISOString();
+          deltaUnsub = petService.subscribeToNewPetPostsSince(
+            targetCityId,
+            sinceIso,
+            handleIncomingDeltaPets
+          );
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setIsPetsInitialLoaded(true);
+          }
+        });
+    }
+
+    return () => {
+      cancelled = true;
+      deltaUnsub();
+    };
   }, [selectedCity.id, hasActivatedPetsForCity, firestoreRetryTick]);
 
+  const handleRevealNewReports = () => {
+    if (pendingNewReports.length === 0) return;
+    const cityId = selectedCity.id;
+    const incomingForCity = pendingNewReports.filter((r) => r.cityId === cityId);
+    if (incomingForCity.length === 0) {
+      setPendingNewReports([]);
+      return;
+    }
+
+    setCloudReports((prev) => {
+      const map = new Map<string, CivicReport>();
+      for (const item of [...incomingForCity, ...prev]) {
+        if (!map.has(item.id)) map.set(item.id, item);
+      }
+      const merged = Array.from(map.values());
+      firestoreCache.writeCityReports(cityId, 'open', merged);
+      return merged;
+    });
+    setPinnedNewReportIds((prev) => {
+      const next = new Set([...incomingForCity.map((r) => r.id), ...prev]);
+      return Array.from(next);
+    });
+    setPendingNewReports([]);
+    window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+  };
+
+  const handleRevealNewPetPosts = () => {
+    if (pendingNewPetPosts.length === 0) return;
+    const cityId = selectedCity.id;
+    const incomingForCity = pendingNewPetPosts.filter((p) => p.cityId === cityId);
+    if (incomingForCity.length === 0) {
+      setPendingNewPetPosts([]);
+      return;
+    }
+
+    setPetPosts((prev) => {
+      const map = new Map<string, PetPost>();
+      for (const item of [...incomingForCity, ...prev]) {
+        if (!map.has(item.id)) map.set(item.id, item);
+      }
+      const merged = Array.from(map.values());
+      firestoreCache.writeCityPetPosts(cityId, merged);
+      return merged;
+    });
+    setPendingNewPetPosts([]);
+    window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+  };
+
   const handleLoadMoreReports = async () => {
-    if (!lastReportCursor || isLoadingMoreReports || !hasMoreCloudReports) return;
+    if (isLoadingMoreReports || !hasMoreCloudReports) return;
     const targetCityId = selectedCity.id;
+
+    let cursor: QueryDocumentSnapshot<DocumentData> | Date | null = lastReportCursor;
+    if (!cursor) {
+      const openVisible = [...cloudReports, ...extraCloudReports].filter(
+        (r) => r.cityId === targetCityId && r.status !== 'Resolvido'
+      );
+      if (openVisible.length === 0) return;
+      let oldestMs = Infinity;
+      for (const r of openVisible) {
+        const ms = Date.parse(r.createdAt);
+        if (Number.isFinite(ms) && ms < oldestMs) oldestMs = ms;
+      }
+      if (!Number.isFinite(oldestMs)) return;
+      cursor = new Date(oldestMs);
+    }
+
     setIsLoadingMoreReports(true);
     setLoadMoreError(null);
 
     try {
       const nextPage = await storageService.fetchMoreCloudReports(
         targetCityId,
-        lastReportCursor,
+        cursor,
         CLOUD_FEED_PAGE_SIZE,
         'open'
       );
       if (targetCityId !== selectedCity.id) return;
 
       setExtraCloudReports((prev) => {
-        const seen = new Set(prev.map((r) => r.id));
+        const seen = new Set([
+          ...cloudReportsRef.current.map((r) => r.id),
+          ...prev.map((r) => r.id),
+        ]);
         const appended = nextPage.reports.filter((r) => !seen.has(r.id));
         return [...prev, ...appended];
       });
@@ -1206,8 +1645,24 @@ export default function App() {
   };
 
   const handleLoadMorePetPosts = async () => {
-    if (!lastPetCursor || isLoadingMorePets || !hasMorePetPosts) return;
+    if (isLoadingMorePets || !hasMorePetPosts) return;
     const targetCityId = selectedCity.id;
+
+    let cursor: QueryDocumentSnapshot<DocumentData> | Date | null = lastPetCursor;
+    if (!cursor) {
+      const cityPets = [...petPosts, ...extraPetPosts].filter(
+        (p) => p.cityId === targetCityId
+      );
+      if (cityPets.length === 0) return;
+      let oldestMs = Infinity;
+      for (const p of cityPets) {
+        const ms = Date.parse(p.createdAt);
+        if (Number.isFinite(ms) && ms < oldestMs) oldestMs = ms;
+      }
+      if (!Number.isFinite(oldestMs)) return;
+      cursor = new Date(oldestMs);
+    }
+
     setIsLoadingMorePets(true);
     setPetsLoadMoreError(null);
 
@@ -1215,12 +1670,15 @@ export default function App() {
       const nextPage = await petService.fetchMoreCityPetPosts(
         targetCityId,
         { postType: 'all', status: 'all', pageSize: CLOUD_FEED_PAGE_SIZE },
-        lastPetCursor
+        cursor
       );
       if (targetCityId !== selectedCity.id) return;
 
       setExtraPetPosts((prev) => {
-        const seen = new Set(prev.map((p) => p.id));
+        const seen = new Set([
+          ...petPostsRef.current.map((p) => p.id),
+          ...prev.map((p) => p.id),
+        ]);
         const appended = nextPage.posts.filter((p) => !seen.has(p.id));
         return [...prev, ...appended];
       });
@@ -2300,6 +2758,20 @@ export default function App() {
     void affiliateService.markReferralQualifiedIfPending(currentUser.uid, 'report_created');
     if (input.city.id !== selectedCity.id) {
       handleSelectCity(input.city, { source: 'manual' });
+    } else {
+      void storageService.getCloudReportById(newId).then((created) => {
+        if (!created || selectedCityRef.current.id !== input.city.id) return;
+        setCloudReports((prev) => {
+          const map = new Map<string, CivicReport>();
+          for (const item of [created, ...prev]) {
+            if (!map.has(item.id)) map.set(item.id, item);
+          }
+          const next = Array.from(map.values());
+          firestoreCache.writeCityReports(input.city.id, 'open', next);
+          return next;
+        });
+        setPinnedNewReportIds((prev) => (prev.includes(created.id) ? prev : [created.id, ...prev]));
+      });
     }
     setActiveTab('feed');
     setFeedSortTab('recent');
@@ -2317,10 +2789,15 @@ export default function App() {
       list.some((r) => r.id === updatedReport.id)
         ? list.map((r) => (r.id === updatedReport.id ? updatedReport : r))
         : list;
-    setCloudReports(patchUpdated);
+    setCloudReports((prev) => {
+      const next = patchUpdated(prev);
+      firestoreCache.writeCityReports(selectedCity.id, 'open', next);
+      return next;
+    });
     setResolvedCloudReports(patchUpdated);
     setExtraCloudReports(patchUpdated);
     setExtraResolvedCloudReports(patchUpdated);
+    setPendingNewReports(patchUpdated);
     setDiscoveryReports(patchUpdated);
     setDeepLinkReport((prev) =>
       prev && prev.id === updatedReport.id ? updatedReport : prev
@@ -2343,10 +2820,15 @@ export default function App() {
       setCloudConfirmedResolutionIds((prev) => prev.filter((id) => id !== report.id));
     }
     const filterDeleted = (list: CivicReport[]) => list.filter((r) => r.id !== report.id);
-    setCloudReports(filterDeleted);
+    setCloudReports((prev) => {
+      const next = filterDeleted(prev);
+      firestoreCache.writeCityReports(selectedCity.id, 'open', next);
+      return next;
+    });
     setResolvedCloudReports(filterDeleted);
     setExtraCloudReports(filterDeleted);
     setExtraResolvedCloudReports(filterDeleted);
+    setPendingNewReports(filterDeleted);
     setDiscoveryReports(filterDeleted);
     setDeepLinkReport((prev) => (prev && prev.id === report.id ? null : prev));
     setSelectedReportId((prev) => (prev === report.id ? null : prev));
@@ -2370,12 +2852,26 @@ export default function App() {
 
   const handleCreatePetPost = async (input: CreatePetPostInput) => {
     if (!currentUser) return;
-    await petService.createPetPost(input, currentUser, {
+    const newPetId = await petService.createPetPost(input, currentUser, {
       isOperator: Boolean(adminAccess),
     });
+    recentlySelfCreatedPetIdsRef.current.set(newPetId, Date.now() + 60_000);
     void affiliateService.markReferralQualifiedIfPending(currentUser.uid, 'pet_created');
     if (input.city.id !== selectedCity.id) {
       handleSelectCity(input.city, { source: 'manual' });
+    } else {
+      void petService.getPetPostById(newPetId).then((created) => {
+        if (!created || selectedCityRef.current.id !== input.city.id) return;
+        setPetPosts((prev) => {
+          const map = new Map<string, PetPost>();
+          for (const item of [created, ...prev]) {
+            if (!map.has(item.id)) map.set(item.id, item);
+          }
+          const next = Array.from(map.values());
+          firestoreCache.writeCityPetPosts(input.city.id, next);
+          return next;
+        });
+      });
     }
     setActiveTab('pets');
     setHasActivatedPetsForCity(true);
@@ -2388,8 +2884,13 @@ export default function App() {
       list.some((p) => p.id === updated.id)
         ? list.map((p) => (p.id === updated.id ? updated : p))
         : list;
-    setPetPosts(patchUpdated);
+    setPetPosts((prev) => {
+      const next = patchUpdated(prev);
+      firestoreCache.writeCityPetPosts(selectedCity.id, next);
+      return next;
+    });
     setExtraPetPosts(patchUpdated);
+    setPendingNewPetPosts(patchUpdated);
     setDiscoveryPetPosts(patchUpdated);
     setDeepLinkPetPost((prev) => (prev && prev.id === updated.id ? updated : prev));
     setEditingPetPost(null);
@@ -2432,9 +2933,13 @@ export default function App() {
       setDeepLinkPetPost((prev) =>
         prev && prev.id === post.id ? { ...prev, supportCount: res.supportCount } : prev
       );
-      setPetPosts((prev) =>
-        prev.map((p) => (p.id === post.id ? { ...p, supportCount: res.supportCount } : p))
-      );
+      setPetPosts((prev) => {
+        const next = prev.map((p) =>
+          p.id === post.id ? { ...p, supportCount: res.supportCount } : p
+        );
+        firestoreCache.writeCityPetPosts(selectedCity.id, next);
+        return next;
+      });
       setExtraPetPosts((prev) =>
         prev.map((p) => (p.id === post.id ? { ...p, supportCount: res.supportCount } : p))
       );
@@ -2506,7 +3011,11 @@ export default function App() {
               ? list.map((r) => (r.id === report.id ? { ...r, confirmations: serverCount } : r))
               : list;
 
-          setCloudReports(patchReportCount);
+          setCloudReports((prev) => {
+            const next = patchReportCount(prev);
+            firestoreCache.writeCityReports(selectedCity.id, 'open', next);
+            return next;
+          });
           setResolvedCloudReports(patchReportCount);
           setExtraCloudReports(patchReportCount);
           setExtraResolvedCloudReports(patchReportCount);
@@ -2839,6 +3348,7 @@ export default function App() {
     if (sortTab !== 'resolved') {
       lastNonResolvedFeedSortRef.current = sortTab;
     }
+    setPinnedNewReportIds([]);
     setFeedSortTab(sortTab);
     setActiveTab('feed');
   };
@@ -2971,12 +3481,14 @@ export default function App() {
   ]);
 
   const hasNewFeedActivity = useMemo(() => {
-    if (!isCloudInitialLoaded || latestOtherCloudReportMs <= 0) return false;
     if (activeTab === 'feed' && feedSortTab !== 'resolved') return false;
+    if (pendingNewReports.length > 0) return true;
+    if (!isCloudInitialLoaded || latestOtherCloudReportMs <= 0) return false;
     const seenMs = lastSeenFeedMsByCity[selectedCity.id];
     if (seenMs === undefined) return false;
     return latestOtherCloudReportMs > seenMs;
   }, [
+    pendingNewReports.length,
     isCloudInitialLoaded,
     latestOtherCloudReportMs,
     activeTab,
@@ -2987,6 +3499,7 @@ export default function App() {
 
   const hasNewPetActivity = useMemo(() => {
     if (activeTab === 'pets') return false;
+    if (pendingNewPetPosts.length > 0) return true;
     const seenMs = lastSeenPetsMsByCity[selectedCity.id];
     if (seenMs === undefined) return false;
     if (isPetsInitialLoaded) {
@@ -2999,6 +3512,7 @@ export default function App() {
     const statsUpdatedMs = Date.parse(petCityStatsDoc.updatedAt);
     return Number.isFinite(statsUpdatedMs) && statsUpdatedMs > seenMs;
   }, [
+    pendingNewPetPosts.length,
     isPetsInitialLoaded,
     activeTab,
     latestOtherPetCreatedMs,
@@ -3448,6 +3962,9 @@ export default function App() {
               (feedSortTab === 'resolved' ? hasCloudResolvedError : hasCloudOpenError)
             }
             onRetryFirestore={handleRetryFirestore}
+            pendingNewReports={pendingNewReports}
+            pinnedNewReportIds={pinnedNewReportIds}
+            onRevealNewReports={handleRevealNewReports}
           />
         )}
 
@@ -3485,6 +4002,8 @@ export default function App() {
               setSelectedPetPostId(post.id);
             }}
             onOpenCreate={handleOpenCreatePetPost}
+            pendingNewPosts={pendingNewPetPosts}
+            onRevealNewPosts={handleRevealNewPetPosts}
           />
         )}
 

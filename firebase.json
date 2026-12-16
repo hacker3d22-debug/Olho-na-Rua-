@@ -37,6 +37,27 @@
     ],
     "rewrites": [
       {
+        "source": "/r/**",
+        "function": {
+          "functionId": "sharePreview",
+          "region": "southamerica-east1"
+        }
+      },
+      {
+        "source": "/p/**",
+        "function": {
+          "functionId": "sharePreview",
+          "region": "southamerica-east1"
+        }
+      },
+      {
+        "source": "/m/**",
+        "function": {
+          "functionId": "sharePreview",
+          "region": "southamerica-east1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

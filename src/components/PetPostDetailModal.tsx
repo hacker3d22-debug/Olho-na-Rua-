@@ -55,8 +55,9 @@ import {
   UserProfile,
 } from '../types/report';
 import { ActiveReplyState, buildCommentThreads } from '../utils/commentThreads';
-import { getPublicAppOrigin } from '../utils/shareApp';
+import { buildPetShareUrl } from '../utils/shareApp';
 import { CitizenTierEmblem } from './CitizenTierEmblem';
+import { ResilientImage } from './ResilientImage';
 import { UserAvatar } from './UserAvatar';
 import { VerifiedBadgePill } from './VerifiedBadgePill';
 import {
@@ -252,10 +253,7 @@ export const PetPostDetailModal: React.FC<PetPostDetailModalProps> = ({
   const authorDisplayName = (activePost.authorName || '').trim() || 'Morador(a)';
 
   const handleSharePetPost = async () => {
-    const shareUrlObj = new URL(`${getPublicAppOrigin()}/`);
-    shareUrlObj.searchParams.set('city', activePost.cityId);
-    shareUrlObj.searchParams.set('pet', activePost.id);
-    const shareUrl = shareUrlObj.toString();
+    const shareUrl = buildPetShareUrl(activePost.id, activePost.cityId);
 
     const speciesLine = `${PET_SPECIES_LABELS[activePost.species]} · ${PET_SIZE_LABELS[activePost.size]} · ${PET_AGE_LABELS[activePost.ageGroup]}`;
 
@@ -630,11 +628,12 @@ export const PetPostDetailModal: React.FC<PetPostDetailModalProps> = ({
           {/* Photo or Archived Placeholder */}
           {activePost.photoUrl ? (
             <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
-              <img
+              <ResilientImage
                 src={activePost.photoUrl}
                 alt={activePost.title}
-                referrerPolicy="no-referrer"
-                className="w-full max-h-80 object-cover"
+                containerClassName="relative w-full aspect-[4/3] max-h-80"
+                className="w-full h-full object-cover"
+                loading="eager"
               />
             </div>
           ) : (

@@ -12,7 +12,7 @@ export type ImageUploadFolder =
 const MAX_RAW_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_BASE64_FALLBACK_LENGTH = 280000;
 const MAX_AVATAR_FALLBACK_LENGTH = 40000;
-const STORAGE_UPLOAD_TIMEOUT_MS = 5000;
+const STORAGE_UPLOAD_TIMEOUT_MS = 15000;
 
 function loadImageElement(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -184,7 +184,8 @@ export async function compressAvatarFallback(file: File): Promise<string> {
   return output;
 }
 
-let storageUnavailableInSession = false;
+let storageCooldownUntil = 0;
+const STORAGE_COOLDOWN_MS = 120_000;
 
 async function uploadWithTimeout(
   storageRef: ReturnType<typeof ref>,
@@ -242,11 +243,12 @@ export async function uploadImageAsset(
       ? crypto.randomUUID().slice(0, 12)
       : Math.random().toString(36).slice(2, 12);
 
-  if (
+  const canTryStorage =
     IS_FIREBASE_STORAGE_ENABLED &&
-    auth.currentUser &&
-    !storageUnavailableInSession
-  ) {
+    Boolean(auth.currentUser) &&
+    Date.now() >= storageCooldownUntil;
+
+  if (canTryStorage) {
     const maxDim =
       options.folder === 'avatars' ? 360 : options.folder === 'sponsors' ? 1400 : 1280;
     const { blob, contentType, ext } = await compressImageToBlob(file, maxDim, 0.84);
@@ -266,10 +268,21 @@ export async function uploadImageAsset(
             ? 'private, no-store'
             : 'public, max-age=31536000, immutable';
         const downloadUrl = await uploadWithTimeout(storageRef, blob, contentType, cacheControl);
+        storageCooldownUntil = 0;
         return { url: downloadUrl, viaStorage: true };
       } catch (err) {
-        if (options.folder !== 'avatars' && options.folder !== 'verification_docs') {
-          storageUnavailableInSession = true;
+        const errCode =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code ?? '')
+            : '';
+        if (
+          options.folder !== 'avatars' &&
+          options.folder !== 'verification_docs' &&
+          (errCode === 'storage/unauthorized' ||
+            errCode === 'storage/bucket-not-found' ||
+            errCode === 'storage/project-not-found')
+        ) {
+          storageCooldownUntil = Date.now() + STORAGE_COOLDOWN_MS;
         }
         console.warn(
           'Firebase Storage indisponível para este envio; usando fallback comprimido:',
